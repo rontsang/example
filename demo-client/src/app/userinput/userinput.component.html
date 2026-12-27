@@ -18,19 +18,65 @@
   <!-- You Group -->
   <div class="input-group you-group">
     <h3 class="group-title">You</h3>
-    <label for="provinceSelect">Province <span class="info-icon" data-tooltip="Select your province of residence to apply correct provincial tax brackets.">i</span></label>
-    <select id="provinceSelect" formControlName="province">
-      <option *ngFor="let province of provinces" [value]="province">{{ province }}</option>
-    </select>
- 
+    <div class="segmented-control" role="group" aria-label="Marital status">
+      <button type="button"
+        class="segment-btn"
+        [class.active]="(userForm.value.maritalStatus || 'single') === 'single'"
+        (click)="userForm.patchValue({ maritalStatus: 'single' })">
+        Single
+      </button>
+      <button type="button"
+        class="segment-btn"
+        [class.active]="userForm.value.maritalStatus === 'married'"
+        (click)="userForm.patchValue({ maritalStatus: 'married' })">
+        Married
+      </button>
+    </div>
     <div class="row row-income-spend">
+      <div class="col">
+        <label for="provinceSelect">Province <span class="info-icon" data-tooltip="Select your province of residence to apply correct provincial tax brackets.">i</span></label>
+        <select id="provinceSelect" formControlName="province">
+          <option *ngFor="let province of provinces" [value]="province">{{ province }}</option>
+        </select>
+    </div>
+      <div class="col">
+        <label for="currentAgeInput">Current Age</label>
+        <input type="number" id="currentAgeInput" min="18" max="99" step="1" formControlName="currentAge">
+    </div>
+      <div class="col">
+        <label for="lifeExpInput">Life Expectancy</label>
+        <input type="number" id="lifeExpInput" min="30" max="115" step="1" formControlName="lifeExpectancy">
+    </div>
       <div class="col">
         <label for="incomeNumber">Income <span class="info-icon" data-tooltip="Your annual non-portfolio taxable income (e.g. salary, pension, CPP/OAS).">i</span></label>
         <input appCurrencyFormat type="text" id="incomeNumber" formControlName="income">
+    </div>
+      <div class="col spend-col">
+        <label for="amountPerYearNumber">
+          Total Spend
+          <span class="spend-mode-toggle">
+            <button type="button" class="smt-btn" [class.active]="spendMode === 'amount'" (click)="setSpendMode('amount')">$</button>
+            <button type="button" class="smt-btn" [class.active]="spendMode === 'pct'" (click)="setSpendMode('pct')">%</button>
+          </span>
+        </label>
+        <input *ngIf="spendMode === 'amount'" [class.red-border]="updateNeeded" appCurrencyFormat type="text" id="amountPerYearNumber" formControlName="amountPerYear">
+        <div *ngIf="spendMode === 'pct'" class="spend-pct-box">
+          <input type="number" id="amountPerYearPct" min="0" max="25" step="0.1" [(ngModel)]="spendPctOfNetWorth" [ngModelOptions]="{standalone: true}" (change)="onSpendPctChange()">
+          <span class="spend-pct-unit">%</span>
+        </div>
       </div>
-      <div class="col">
-        <label for="amountPerYearNumber">Total Spend <span class="info-icon tooltip-left" data-tooltip="The annual after-tax amount you need to fund your lifestyle. The calculator optimizes withdrawals to meet this.">i</span></label>
-        <input [class.red-border]="updateNeeded" appCurrencyFormat type="text" id="amountPerYearNumber" formControlName="amountPerYear">
+      <div class="spend-minmax-row" *ngIf="spendMode === 'pct'" style="display:flex; gap:8px; width:100%; margin-top:6px;">
+        <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:#9a9790;">
+          Min $/yr
+          <input type="number" min="0" step="1000" [(ngModel)]="spendMinAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
+        </label>
+        <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:#9a9790;">
+          Max $/yr (0=?)
+          <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
+        </label>
+      </div>
+      <div class="spend-pct-hint" *ngIf="spendMode === 'pct'">
+        = ${{ userForm.get('amountPerYear')?.value | number:'1.0-0' }}/yr now ? scales with wealth (clamped Min?Max)
       </div>
     </div>
   </div>
@@ -43,52 +89,52 @@
       <div class="balance-item">
         <label for="tfsaAmountNumber">TFSA <span class="info-icon" data-tooltip="Tax-Free Savings Account. Volatility is 0% inside, and all withdrawals are 100% tax-free.">i</span></label>
         <input appCurrencyFormat type="text" id="tfsaAmountNumber" formControlName="tfsaAmount">
-      </div>
+    </div>
  
       <div class="balance-item">
         <label for="rrspAmountNumber">RRSP <span class="info-icon tooltip-left" data-tooltip="Registered Retirement Savings Plan. Withdrawals are fully taxable as income. Pension accounts (like RRIF or LIRA) go here.">i</span></label>
         <input appCurrencyFormat #currencyFormatter="appCurrencyFormat" type="text" id="rrspAmountNumber" formControlName="rrspAmount">
-      </div>
+    </div>
  
       <div class="balance-item">
         <label for="margAmountPrincipalNumber">Non-Registered <span class="info-icon" data-tooltip="Non-registered taxable account principal. Withdrawals of original cost basis principal are tax-free.">i</span></label>
         <input appCurrencyFormat type="text" id="margAmountPrincipalNumber" formControlName="margAmountPrincipal">
-      </div>
+    </div>
  
       <div class="balance-item">
         <label for="margAmountCapitalGainNumber">Non-reg Cap Gain <span class="info-icon tooltip-left" data-tooltip="Accumulated capital gains. Realized capital gains are 50% taxable as income on withdrawal.">i</span></label>
         <input appCurrencyFormat type="text" id="margAmountCapitalGainNumber" formControlName="margAmountCapitalGain">
-      </div>
+    </div>
     </div>
   </div>
   
-  <!-- Assumptions Group -->
-  <div class="input-group annual-parameters-group">
+  <!-- Assumptions Group (Deterministic mode only) -->
+  <div class="input-group annual-parameters-group" *ngIf="isDeterministicView">
     <h3 class="group-title">Assumptions</h3>
   
     <div class="row row-assumptions-three">
-      <div class="col">
+      <div class="col" [class.disabled-opacity]="isAssetMixExpanded">
         <label for="dividendYieldNumber">Dividend <span class="info-icon" data-tooltip="The annual dividend yield of the portfolio (assumes same investments in all accounts). Non-registered dividends are paid out to reduce other withdrawals and receive dividend tax treatment, while TFSA/RRSP dividends are reinvested inside those accounts.">i</span></label>
-        <div class="percentage-input-wrap">
-          <input type="text" id="dividendYieldNumber" formControlName="dividendYield">
+        <div class="percentage-input-wrap" [class.disabled-pointer]="isAssetMixExpanded">
+          <input type="text" id="dividendYieldNumber" formControlName="dividendYield" [readonly]="isAssetMixExpanded" [tabIndex]="isAssetMixExpanded ? -1 : 0">
           <span class="percentage-suffix-inline">%</span>
           <div class="spinner-arrows">
-            <button type="button" class="spinner-arrow up" (click)="adjustValue('dividendYield', 0.5)">▲</button>
-            <button type="button" class="spinner-arrow down" (click)="adjustValue('dividendYield', -0.5)">▼</button>
-          </div>
-        </div>
-      </div>
-      <div class="col">
+            <button type="button" class="spinner-arrow up" (click)="adjustValue('dividendYield', 0.5)" [disabled]="isAssetMixExpanded">▲</button>
+            <button type="button" class="spinner-arrow down" (click)="adjustValue('dividendYield', -0.5)" [disabled]="isAssetMixExpanded">▼</button>
+    </div>
+    </div>
+    </div>
+      <div class="col" [class.disabled-opacity]="isAssetMixExpanded">
         <label for="interestRateNumber">Return</label>
-        <div class="percentage-input-wrap">
-          <input type="text" id="interestRateNumber" formControlName="interestRate">
+        <div class="percentage-input-wrap" [class.disabled-pointer]="isAssetMixExpanded">
+          <input type="text" id="interestRateNumber" formControlName="interestRate" [readonly]="isAssetMixExpanded" [tabIndex]="isAssetMixExpanded ? -1 : 0">
           <span class="percentage-suffix-inline">%</span>
           <div class="spinner-arrows">
-            <button type="button" class="spinner-arrow up" (click)="adjustValue('interestRate', 0.5)">▲</button>
-            <button type="button" class="spinner-arrow down" (click)="adjustValue('interestRate', -0.5)">▼</button>
-          </div>
-        </div>
-      </div>
+            <button type="button" class="spinner-arrow up" (click)="adjustValue('interestRate', 0.5)" [disabled]="isAssetMixExpanded">▲</button>
+            <button type="button" class="spinner-arrow down" (click)="adjustValue('interestRate', -0.5)" [disabled]="isAssetMixExpanded">▼</button>
+    </div>
+    </div>
+    </div>
 
       <div class="col">
         <label for="inflationRateNumber">Inflation <span class="info-icon tooltip-left" data-tooltip="The annual rate of inflation. Your spend target will increase by this percentage compounding each year.">i</span></label>
@@ -98,14 +144,16 @@
           <div class="spinner-arrows">
             <button type="button" class="spinner-arrow up" (click)="adjustValue('inflationRate', 0.5)">▲</button>
             <button type="button" class="spinner-arrow down" (click)="adjustValue('inflationRate', -0.5)">▼</button>
-          </div>
-        </div>
-      </div>
+    </div>
+    </div>
+    </div>
     </div>
 
     <!-- Advanced Mix Toggle -->
     <div class="mix-panel-toggle" (click)="toggleAssetMix()">
-      <span class="toggle-icon">{{ isAssetMixExpanded ? '▼' : '►' }}</span>
+      <div class="toggle-switch" [class.active]="isAssetMixExpanded">
+        <div class="toggle-slider"></div>
+    </div>
       <span>Advanced Portfolio Allocator (HISA, Bonds, Stocks, Crypto)</span>
     </div>
 
@@ -114,7 +162,7 @@
       <div class="mix-info">
         <span class="info-text">Adjust percentages. We'll compute the target SD, Return, and Dividend automatically.</span>
         <span class="mix-total" [class.valid]="mixTotal === 100" [class.invalid]="mixTotal !== 100">Total: {{ mixTotal }}%</span>
-      </div>
+    </div>
 
       <div class="asset-rows">
         <!-- HISA -->
@@ -122,78 +170,157 @@
           <div class="asset-label-col">
             <span class="asset-name">HISA / Cash</span>
             <span class="asset-sd">SD: 0% | Return: 3.0%</span>
-          </div>
+    </div>
           <div class="asset-slider-col">
             <input type="range" [(ngModel)]="mix.hisa" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (input)="calculateVarianceFromMix()">
-          </div>
+    </div>
           <div class="asset-val-col">
             <input class="mix-input" type="number" [(ngModel)]="mix.hisa" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (change)="calculateVarianceFromMix()">%
-          </div>
-        </div>
+    </div>
+    </div>
 
         <!-- Bonds -->
         <div class="asset-row">
           <div class="asset-label-col">
             <span class="asset-name">Fixed Income / Bonds</span>
             <span class="asset-sd">SD: 5% | Return: 4.5%</span>
-          </div>
+    </div>
           <div class="asset-slider-col">
             <input type="range" [(ngModel)]="mix.bonds" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (input)="calculateVarianceFromMix()">
-          </div>
+    </div>
           <div class="asset-val-col">
             <input class="mix-input" type="number" [(ngModel)]="mix.bonds" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (change)="calculateVarianceFromMix()">%
-          </div>
-        </div>
+    </div>
+    </div>
 
         <!-- US Equity -->
         <div class="asset-row">
           <div class="asset-label-col">
             <span class="asset-name">US Equity (S&P 500)</span>
             <span class="asset-sd">SD: 15% | Return: 8.5%</span>
-          </div>
+    </div>
           <div class="asset-slider-col">
             <input type="range" [(ngModel)]="mix.usEquity" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (input)="calculateVarianceFromMix()">
-          </div>
+    </div>
           <div class="asset-val-col">
             <input class="mix-input" type="number" [(ngModel)]="mix.usEquity" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (change)="calculateVarianceFromMix()">%
-          </div>
-        </div>
+    </div>
+    </div>
 
         <!-- International Equity -->
         <div class="asset-row">
           <div class="asset-label-col">
             <span class="asset-name">International Equity</span>
             <span class="asset-sd">SD: 18% | Return: 7.5%</span>
-          </div>
+    </div>
           <div class="asset-slider-col">
             <input type="range" [(ngModel)]="mix.intlEquity" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (input)="calculateVarianceFromMix()">
-          </div>
+    </div>
           <div class="asset-val-col">
             <input class="mix-input" type="number" [(ngModel)]="mix.intlEquity" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (change)="calculateVarianceFromMix()">%
-          </div>
-        </div>
+    </div>
+    </div>
 
         <!-- Speculative -->
         <div class="asset-row">
           <div class="asset-label-col">
             <span class="asset-name">Risky Stocks / Cryptos</span>
             <span class="asset-sd">SD: 25% | Return: 10.0%</span>
-          </div>
+    </div>
           <div class="asset-slider-col">
             <input type="range" [(ngModel)]="mix.speculative" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (input)="calculateVarianceFromMix()">
-          </div>
+    </div>
           <div class="asset-val-col">
             <input class="mix-input" type="number" [(ngModel)]="mix.speculative" [ngModelOptions]="{standalone: true}" min="0" max="100" step="5" (change)="calculateVarianceFromMix()">%
-          </div>
-        </div>
-      </div>
+    </div>
+    </div>
+    </div>
 
       <div class="mix-actions">
         <button type="button" class="mix-btn" (click)="normalizeMix()">Normalize to 100%</button>
         <button type="button" class="mix-btn reset" (click)="resetMix()">Reset Allocations</button>
-      </div>
+    </div>
     </div>
   </div>
  
+  <!-- Goals & Safety Floor Group -->
+  <div class="input-group">
+    <h3 class="group-title">Goals &amp; Safety Floor</h3>
+    <div class="starting-balances-grid">
+      <div class="balance-item">
+        <label for="targetAmtInput">Target Amount ($)</label>
+        <input appCurrencyFormat type="text" id="targetAmtInput" formControlName="targetFutureAmount">
+    </div>
+      <div class="balance-item">
+        <label for="targetEndYearInput">By Year</label>
+        <input type="number" id="targetEndYearInput" min="2026" max="2100" step="1" formControlName="targetEndYear">
+    </div>
+    </div>
+
+    <div class="safety-floor-section">
+      <div class="safety-floor-header">
+        <label class="safety-checkbox-label">
+          <input type="checkbox" formControlName="protectPrincipalP10" class="safety-checkbox">
+          <span>Safety floor</span>
+        </label>
+        <button type="button" class="add-rule-btn" (click)="addSafetyRule()">+ Add</button>
+    </div>
+
+      <div class="safety-rule-row">
+        <span class="safety-text">Never under</span>
+        <input appCurrencyFormat type="text" formControlName="safetyFloorAmount" class="safety-input safety-amount-input">
+        <span class="safety-text">worst</span>
+        <div class="safety-pct-wrap">
+          <input type="number" min="1" max="50" step="1" formControlName="safetyFloorWorstPct" class="safety-input safety-pct-input">
+          <span class="safety-pct-suffix">%</span>
+    </div>
+        <span style="width: 18px; flex: 0 0 18px;" aria-hidden="true"></span>
+    </div>
+
+      <div *ngFor="let rule of extraSafetyRules; let i = index" class="safety-rule-row">
+        <span class="safety-text">Never under</span>
+        <input appCurrencyFormat type="text" [(ngModel)]="rule.amount" [ngModelOptions]="{standalone: true}" (change)="onSafetyRulesChange()" class="safety-input safety-amount-input">
+        <span class="safety-text">worst</span>
+        <div class="safety-pct-wrap">
+          <input type="number" [(ngModel)]="rule.worstPct" [ngModelOptions]="{standalone: true}" (change)="onSafetyRulesChange()" min="1" max="50" class="safety-input safety-pct-input">
+          <span class="safety-pct-suffix">%</span>
+    </div>
+        <button type="button" class="remove-rule-btn" (click)="removeSafetyRule(i)" title="Remove rule" aria-label="Remove safety rule">×</button>
+    </div>
+          <label class="safety-checkbox-label" *ngIf="userForm.value.protectPrincipalP10" style="margin-top: 2px; font-size: 12.5px; color: #b4b1a9;">
+        <input type="checkbox" formControlName="floorLockGuardrail" class="safety-checkbox">
+        <span>Floor-lock spend guardrail <span class="info-icon tooltip-left" data-tooltip="When ON, automatically trims discretionary spending by up to 35% whenever the portfolio approaches your safety floor, then restores full spending once recovered.">i</span></span>
+      </label>
+    </div>
+
+    <div class="safety-floor-section">
+      <div class="safety-floor-header">
+        <label class="safety-checkbox-label" title="Reduces real spending 10% at age 65 and 18% at age 75 (Go-Go / Slow-Go / No-Go)">
+          <input type="checkbox" formControlName="enableSpendingSmile" class="safety-checkbox">
+          <span>Spending smile (65+)</span>
+        </label>
+        <button type="button" class="add-rule-btn" (click)="addLifeEvent()">+ Event</button>
+    </div>
+
+      <div class="life-event-headers" *ngIf="lifeEvents.length > 0">
+        <span class="ev-hdr-label">Event</span>
+        <span class="ev-hdr-age">Start</span>
+        <span class="ev-hdr-dash"></span>
+        <span class="ev-hdr-age">End</span>
+        <span class="ev-hdr-amt">Amount</span>
+        <span class="ev-hdr-x"></span>
+      </div>
+      <div *ngFor="let ev of lifeEvents; let i = index" class="life-event-row" [style.opacity]="ev.enabled === false ? 0.45 : 1">
+        <input type="checkbox" [(ngModel)]="ev.enabled" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" class="safety-checkbox" title="Enable/disable this event">
+        <input type="text" [(ngModel)]="ev.label" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" placeholder="e.g. Inheritance" class="safety-input event-label-input">
+        <input type="number" [(ngModel)]="ev.startAge" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" min="18" max="110" title="Start age" class="safety-input event-age-input">
+        <span class="safety-text">–</span>
+        <input type="number" [(ngModel)]="ev.endAge" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" min="18" max="110" title="End age (same as Start for one-time lump sum)" class="safety-input event-age-input">
+        <input type="number" [(ngModel)]="ev.annualAmount" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" step="1000" title="+ savings/inheritance, - expense" class="safety-input event-amt-input">
+        <button type="button" class="remove-rule-btn" (click)="removeLifeEvent(i)" title="Remove event" aria-label="Remove event">×</button>
+      </div>
+    </div>
+  </div>
+
   <button type="submit" class="calculate-btn">Calculate</button>
 </form>

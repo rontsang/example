@@ -15,10 +15,10 @@ Select a section below to explore the architecture, algorithm, and UI behavior i
   A detailed breakdown of Canadian progressive tax rules, dividend tax credits, and the numerical inversion solver used for reverse tax calculations.
 
 - **[🛠️ Frontend Architecture](frontend.html)**  
-  An overview of the Angular client, state synchronization, input binding, custom up/down spinner capsules, and interactive Chart.js modules.
+  An overview of the Angular client, state synchronization, input binding, custom up/down spinner capsules, and local solver modules.
 
-- **[☕ Backend Architecture](backend.html)**  
-  Details on the Spring Boot backend service, progressive federal/provincial tax calculation engine, and numerical inversion solver for pre-tax targets.
+- **[☕ Backend Architecture (Retired)](backend.html)**  
+  Details on the retired Spring Boot backend service, kept strictly for calculation verification and regression parity testing.
 
 - **[🎨 UI Behaviors & Styling](ui-behavior.html)**  
   A guide to the responsive grid breakpoints, resize observers, range slider track extensions, and chart year-clamp behaviors.
@@ -30,10 +30,10 @@ Select a section below to explore the architecture, algorithm, and UI behavior i
 
 ## 🚀 Repository Layout
 
-The repository is organized as a monorepo containing the following components:
+The repository contains the following components:
 
-- **`demo/`**: Spring Boot (Java 17) backend service. Exposes REST API endpoints and contains the tax calculation, portfolio simulation, and withdrawal optimization engine.
-- **`demo-client/`**: Angular frontend client. Displays forms for user financial inputs and utilizes Chart.js to render interactive charts of portfolio burndown scenarios.
-- **`start-backend.ps1`**: PowerShell script to start the backend with Maven.
+- **`demo-client/`**: Angular frontend client. Contains the entire local simulation, tax calculation, and optimization engine running locally in the browser.
+- **`demo/`**: Retired Spring Boot (Java 17) backend service, kept for reference and verification.
+- **`demo-python/`**: Retired Python backend service, kept for reference and verification.
 - **`start-frontend.ps1`**: PowerShell script to install dependencies and run the Angular frontend client.
 - **`docs/`**: Markdown documentation files hosted on GitHub Pages.

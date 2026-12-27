@@ -1,0 +1,161 @@
+<div class="mc-page">
+  <div class="mc-header">
+    <div>
+      <h2 class="mc-title">Model Comparisons vs Random Strategies</h2>
+      <p class="mc-sub">
+        Paired historical backtest (1985–2024 Vanguard ETFs + Canada CPI) running the exact same
+        {{ numPaths }} market paths across {{ scenarios.length }} scenarios against 5 random withdrawal strategies.
+      </p>
+    </div>
+    <div class="mc-header-actions">
+      <div class="mc-view-pills">
+        <button type="button" class="mc-pill" [class.active]="tableView === 'all'" (click)="tableView = 'all'">All Tables</button>
+        <button type="button" class="mc-pill" [class.active]="tableView === 'volatility'" (click)="tableView = 'volatility'">Volatility (Bottom 5% vs Top 5%)</button>
+        <button type="button" class="mc-pill" [class.active]="tableView === 'overview'" (click)="tableView = 'overview'">Overview</button>
+      </div>
+      <button type="button" class="mc-run-btn" (click)="runAllBenchmarks()" [disabled]="isRunning">
+        {{ isRunning ? 'Running...' : 'Re-Run Benchmarks' }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Summary KPI Row -->
+  <div class="mc-summary-grid" *ngIf="scenarios.length > 0">
+    <div class="mc-kpi">
+      <div class="mc-kpi-label">MPC vs Random Win Rate</div>
+      <div class="mc-kpi-value accent">{{ totalRandomWins }} / {{ totalRandomMatchups }}</div>
+      <div class="mc-kpi-note">Across {{ totalScenarios }} retirement scenarios</div>
+    </div>
+    <div class="mc-kpi">
+      <div class="mc-kpi-label">Avg Tax Saved vs Random</div>
+      <div class="mc-kpi-value" [class.pos]="overallAvgTaxSaved >= 0" [class.neg]="overallAvgTaxSaved < 0">
+        {{ overallAvgTaxSaved >= 0 ? '+' : '-' }}${{ (overallAvgTaxSaved < 0 ? -overallAvgTaxSaved : overallAvgTaxSaved) | number:'1.0-0' }}
+      </div>
+      <div class="mc-kpi-note">Average lifetime CRA tax reduction</div>
+    </div>
+    <div class="mc-kpi">
+      <div class="mc-kpi-label">Avg Lifespan Delta vs Random</div>
+      <div class="mc-kpi-value" [class.pos]="overallAvgYearsGain >= 0" [class.neg]="overallAvgYearsGain < 0">
+        {{ overallAvgYearsGain >= 0 ? '+' : '' }}{{ overallAvgYearsGain | number:'1.2-2' }} yrs
+      </div>
+      <div class="mc-kpi-note">Depletion paths only ({{ totalDepletionCases }} paths; excludes capped)</div>
+    </div>
+  </div>
+
+  <!-- Loading State -->
+  <div class="mc-loading" *ngIf="isRunning">
+    Simulating {{ numPaths }} paired historical paths per strategy across 4 scenarios...
+  </div>
+
+  <!-- Scenario Cards -->
+  <div class="mc-scenario-card" *ngFor="let sc of scenarios">
+    <div class="mc-scenario-head">
+      <div>
+        <h3 class="mc-scenario-title">{{ sc.title }}</h3>
+        <div class="mc-scenario-sub">{{ sc.subtitle }}</div>
+      </div>
+      <div class="mc-badges">
+        <span class="mc-badge win">
+          MPC beats {{ sc.mpcBeatsRandomCount }}/{{ sc.randomCount }} random
+        </span>
+        <span class="mc-badge" [class.win]="sc.mpcVsRandomAvgTaxSaved >= 0" [class.warn]="sc.mpcVsRandomAvgTaxSaved < 0">
+          {{ sc.mpcVsRandomAvgTaxSaved >= 0 ? 'Saves ' : 'Costs ' }}${{ (sc.mpcVsRandomAvgTaxSaved < 0 ? -sc.mpcVsRandomAvgTaxSaved : sc.mpcVsRandomAvgTaxSaved) | number:'1.0-0' }} tax vs rand avg
+        </span>
+        <span class="mc-badge neutral" *ngIf="!sc.allHitCap">
+          {{ sc.mpcVsRandomAvgYears >= 0 ? '+' : '' }}{{ sc.mpcVsRandomAvgYears | number:'1.2-2' }} yrs vs rand avg
+        </span>
+        <span class="mc-badge neutral" *ngIf="sc.allHitCap">
+          All hit {{ sc.horizonYears }}y cap — ranked by tax
+        </span>
+      </div>
+    </div>
+
+    <div class="mc-meta-strip">
+      <span>Start: <strong>${{ sc.startingWealth | number:'1.0-0' }}</strong></span>
+      <span>Income: <strong>${{ sc.annualIncome | number:'1.0-0' }}/yr</strong></span>
+      <span>Spend: <strong>${{ sc.annualSpend | number:'1.0-0' }}/yr</strong></span>
+      <span>Horizon: <strong>{{ sc.horizonYears }} yrs</strong></span>
+    </div>
+
+    <div class="mc-table-wrap" *ngIf="tableView === 'all' || tableView === 'overview'">
+      <table class="mc-table">
+        <thead>
+          <tr>
+            <th>Strategy</th>
+            <th class="num">Avg Lifespan</th>
+            <th class="num">P10 Worst</th>
+            <th class="num">Success %</th>
+            <th class="num">Avg Taxes</th>
+            <th class="num">vs Random Tax</th>
+            <th class="num">After-Tax $</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let row of sc.rows"
+              [class.row-rl]="row.kind === 'rl'"
+              [class.row-mpc]="row.kind === 'mpc'"
+              [class.row-random]="row.kind === 'random'"
+              [class.row-best]="row.isBest">
+            <td class="strat-cell">
+              <span class="strat-name">{{ row.label }}</span>
+              <span class="best-chip" *ngIf="row.isBest">Best</span>
+              <span class="rand-chip" *ngIf="row.kind === 'random'">Random</span>
+            </td>
+            <td class="num">{{ row.avgLifespan | number:'1.2-2' }}y</td>
+            <td class="num">{{ row.p10Lifespan | number:'1.1-1' }}y</td>
+            <td class="num">{{ row.successRatePct | number:'1.0-0' }}%</td>
+            <td class="num">${{ row.avgLifetimeTaxes | number:'1.0-0' }}</td>
+            <td class="num" [class.pos]="row.vsRandomAvgTaxSaved > 100" [class.neg]="row.vsRandomAvgTaxSaved < -100">
+              <ng-container *ngIf="row.kind !== 'random'; else randDash">
+                {{ row.vsRandomAvgTaxSaved >= 0 ? 'Saves ' : '+' }}${{ (row.vsRandomAvgTaxSaved < 0 ? -row.vsRandomAvgTaxSaved : row.vsRandomAvgTaxSaved) | number:'1.0-0' }}
+              </ng-container>
+              <ng-template #randDash>—</ng-template>
+            </td>
+            <td class="num">${{ row.medianTerminalWealth | number:'1.0-0' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Volatility & Tail Cases Table: Bottom 5% vs Top 5% -->
+    <div class="mc-vol-section" *ngIf="tableView === 'all' || tableView === 'volatility'">
+      <div class="mc-vol-heading">Volatility &amp; Tail Cases — Bottom 5% vs Top 5% Outcomes ({{ sc.numPaths }} Paired Paths)</div>
+      <div class="mc-table-wrap">
+        <table class="mc-table">
+          <thead>
+            <tr>
+              <th>Strategy</th>
+              <th class="num">Btm 5% Life</th>
+              <th class="num">Top 5% Life</th>
+              <th class="num">Life SD</th>
+              <th class="num">Btm 5% $</th>
+              <th class="num">Median $</th>
+              <th class="num">Top 5% $</th>
+              <th class="num">Wealth SD</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let row of sc.rows"
+                [class.row-rl]="row.kind === 'rl'"
+                [class.row-mpc]="row.kind === 'mpc'"
+                [class.row-random]="row.kind === 'random'"
+                [class.row-best]="row.isBest">
+              <td class="strat-cell">
+                <span class="strat-name">{{ row.label }}</span>
+                <span class="best-chip" *ngIf="row.isBest">Best</span>
+                <span class="rand-chip" *ngIf="row.kind === 'random'">Random</span>
+              </td>
+              <td class="num neg">{{ row.bottom5Lifespan | number:'1.1-1' }}y</td>
+              <td class="num pos">{{ row.top5Lifespan | number:'1.1-1' }}y</td>
+              <td class="num">{{ row.lifespanVolatility | number:'1.2-2' }}y</td>
+              <td class="num neg">{{ fmtCompactDollar(row.bottom5Wealth) }}</td>
+              <td class="num">{{ fmtCompactDollar(row.medianTerminalWealth) }}</td>
+              <td class="num pos">{{ fmtCompactDollar(row.top5Wealth) }}</td>
+              <td class="num">{{ fmtCompactDollar(row.wealthVolatility) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

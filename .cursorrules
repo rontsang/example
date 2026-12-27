@@ -1,0 +1,12 @@
+# Agent Rules: Nest Egg Optimizer Project
+
+## 🏗️ Architecture Constraints
+1. **100% Client-Side TypeScript**: All math, tax formulas, optimization grid searches, and portfolio simulations are executed fully locally in the browser.
+2. **Java Backend is Retired**: The Spring Boot Java backend (`demo/`) is frozen and deprecated. Do NOT modify any Java files, run Maven commands (`mvnw`), or launch the Spring Boot server for runtime features.
+3. **Python Backend is Retired**: The Python backend (`demo-python/`) is frozen and deprecated. Do NOT modify Python backend files.
+4. **Core Service Location**: All optimization and simulation logic is housed inside [local-optimizer.service.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/services/local-optimizer.service.ts). All fixes or features must target this file.
+
+## 🎨 UI Design Standards
+- Follow modern, rich aesthetics (dark mode, glassmorphic card designs, smooth transitions).
+- Never use browser default colors or fonts. Use custom gradients and Google Fonts (Inter, Outfit).
+- Maintain responsiveness across all layouts using CSS flex and grid.

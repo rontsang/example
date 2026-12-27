@@ -15,7 +15,7 @@ export class CurrencyFormatDirective implements AfterViewInit{
     if (this.ngControl.valueAccessor) {
       this.ngControl.valueAccessor.writeValue(formattedValue);
     }
-    this.ngControl.control?.setValue(numericValue, { emitEvent: false });
+    this.ngControl.control?.setValue(numericValue);
   }
 
   private parseValue(value: string): number {

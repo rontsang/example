@@ -451,7 +451,9 @@ function calculateTaxByLocation(
   taxableIncome: number,
   location: string,
   useRealBrackets: boolean,
-  grossedUpDividends: number
+  grossedUpDividends: number,
+  basicPersonalAmount: number = 0,
+  cumInflationFactor: number = 1.0
 ): number {
   let bracketsList: TaxBracket[] = [];
   let divCreditRate = 0.0;
@@ -470,56 +472,89 @@ function calculateTaxByLocation(
     divCreditRate = location === "Canada" ? 0.10 : 0.05;
   }
 
-  let preTaxAmount = taxableIncome;
+  const idx = Math.max(1.0, cumInflationFactor);
+  const preTaxAmount = Math.max(0, taxableIncome);
   let taxAmount = 0.0;
   let currentBracketIdx = 0;
 
   while (currentBracketIdx < bracketsList.length) {
-    let bracket = bracketsList[currentBracketIdx];
-    if (bracket.lower_bound > preTaxAmount) {
+    const bracket = bracketsList[currentBracketIdx];
+    const lb = bracket.lower_bound * idx;
+    const ub = bracket.upper_bound !== null ? bracket.upper_bound * idx : null;
+    if (lb > preTaxAmount) {
       break;
     }
 
-    if (bracket.upper_bound !== null) {
-      if (bracket.upper_bound < preTaxAmount) {
-        taxAmount += (bracket.upper_bound - bracket.lower_bound) * bracket.rate;
+    if (ub !== null) {
+      if (ub < preTaxAmount) {
+        taxAmount += (ub - lb) * bracket.rate;
       } else {
-        taxAmount += (preTaxAmount - bracket.lower_bound) * bracket.rate;
+        taxAmount += (preTaxAmount - lb) * bracket.rate;
       }
     } else {
-      taxAmount += (preTaxAmount - bracket.lower_bound) * bracket.rate;
+      taxAmount += (preTaxAmount - lb) * bracket.rate;
     }
 
     currentBracketIdx += 1;
   }
 
-  // Subtract dividend tax credit (non-refundable)
-  let dividendTaxCredit = grossedUpDividends * divCreditRate;
-  taxAmount = Math.max(0, taxAmount - dividendTaxCredit);
+  // Non-refundable Basic Personal Amount credit at the lowest bracket rate
+  const lowestRate = bracketsList.length > 0 ? bracketsList[0].rate : 0.0;
+  const bpaCredit = basicPersonalAmount * idx * lowestRate;
+  // Non-refundable eligible dividend tax credit
+  const dividendTaxCredit = grossedUpDividends * divCreditRate;
+  taxAmount = Math.max(0, taxAmount - bpaCredit - dividendTaxCredit);
+
+  // Ontario Surtax (Form ON428: 20% over $5,554 + 36% over $7,108, indexed by CPI)
+  if (useRealBrackets && location === "Ontario" && taxAmount > 0) {
+    const t1 = 5554.0 * idx;
+    const t2 = 7108.0 * idx;
+    let surtax = 0.0;
+    if (taxAmount > t1) surtax += 0.20 * (taxAmount - t1);
+    if (taxAmount > t2) surtax += 0.36 * (taxAmount - t2);
+    taxAmount += surtax;
+  }
 
   return taxAmount;
 }
 
-function calculatePostTaxAmount(
+export function calculatePostTaxAmount(
   amount: number,
   useRealBrackets: boolean,
   provinceName: string = "Ontario",
-  grossedUpDividends: number = 0
+  grossedUpDividends: number = 0,
+  cumInflationFactor: number = 1.0
 ): number {
-  const federalBasicAmount = 15000.0;
+  const federalBasicAmount = 15705.0; // Statutory 2024 federal BPA
   const provData = PROVINCIAL_TAX_DATA[provinceName] || PROVINCIAL_TAX_DATA["Ontario"];
   const provincialBasicAmount = provData.basicAmount;
 
-  let provincialIncome = incomeAfterTaxCredit(amount, provincialBasicAmount);
-  let federalIncome = incomeAfterTaxCredit(amount, federalBasicAmount);
+  const taxProvincial = calculateTaxByLocation(
+    amount,
+    provinceName,
+    useRealBrackets,
+    grossedUpDividends,
+    provincialBasicAmount,
+    cumInflationFactor
+  );
+  let taxFederal = calculateTaxByLocation(
+    amount,
+    "Canada",
+    useRealBrackets,
+    grossedUpDividends,
+    federalBasicAmount,
+    cumInflationFactor
+  );
 
-  let taxProvincial = calculateTaxByLocation(provincialIncome, provinceName, useRealBrackets, grossedUpDividends);
-  let taxFederal = calculateTaxByLocation(federalIncome, "Canada", useRealBrackets, grossedUpDividends);
+  // Quebec 16.5% statutory federal tax abatement
+  if (useRealBrackets && provinceName === "Quebec") {
+    taxFederal *= 0.835;
+  }
 
   return amount - taxProvincial - taxFederal;
 }
 
-function getPreTaxWithdrawals(
+export function getPreTaxWithdrawals(
   state: AccountState,
   targetPercentages: number[],
   useRealBrackets: boolean
@@ -705,25 +740,131 @@ function calculatePostTaxAmounts(parent: ScenarioNode, scenarioPerm: number[]) {
   }
 }
 
-function calculateYearsUntilFirstAccountDepletes(node: ScenarioNode) {
-  let minYears = Infinity;
-  node.scenario.yearsToFirstAccountDepletion = Infinity;
-  node.scenario.indexOfFirstAccountDepletion = -1;
+function findFirstAccountDepletionStepByStep(
+  startingAccountState: AccountState,
+  targetPercentagesOrWithdrawals: number[],
+  useRealBrackets: boolean = true,
+  isOptimization: boolean = false
+): { years: number; index: number } {
+  let currentState = startingAccountState.cloneAccountState();
+  if (currentState.accounts.every(acc => acc.totalValue < 0.02)) {
+    return { years: Infinity, index: -1 };
+  }
 
-  for (let i = 0; i < node.startingAccountState.accounts.length; i++) {
-    let account = node.startingAccountState.accounts[i];
-    let annualWithdrawal = node.scenario.preTaxAmounts[i];
-    let interestRate = node.startingAccountState.interestRate;
-    let inflationRate = node.startingAccountState.inflationRate;
+  let dividendYield = currentState.dividendYield || 0.0;
+  let interestRate = currentState.interestRate;
+  const maxSimulationYears = 100;
+  let currentYear = 0.0;
+  let totalYears = 0.0;
 
-    let years = calcYearsUntilDepletion(account.totalValue, annualWithdrawal, interestRate, inflationRate);
+  while (currentYear < maxSimulationYears) {
+    if (currentState.accounts.every(acc => acc.totalValue < 0.02)) {
+      break;
+    }
 
-    if (years < minYears) {
-      minYears = years;
-      node.scenario.yearsToFirstAccountDepletion = years;
-      node.scenario.indexOfFirstAccountDepletion = i;
+    let dt = 1.0;
+    const isIntegerYear = Math.abs(currentYear - Math.round(currentYear)) < 1e-6;
+    if (!isIntegerYear) {
+      dt = Math.ceil(currentYear) - currentYear;
+    }
+    if (dt < 0.001) {
+      dt = 1.0;
+    }
+    
+    if (currentYear + dt > maxSimulationYears) {
+      dt = maxSimulationYears - currentYear;
+    }
+    if (dt <= 0) break;
+
+    let preTaxWithdrawals = isOptimization
+      ? getPreTaxWithdrawals(currentState, targetPercentagesOrWithdrawals, useRealBrackets)
+      : targetPercentagesOrWithdrawals;
+
+    let min_t_deplete = dt;
+    let depletingAccountIndex = -1;
+
+    for (let account = 0; account < startingAccountState.accounts.length; account++) {
+      let acc = currentState.accounts[account];
+      let totalValue = acc.totalValue;
+      let w = preTaxWithdrawals[account];
+
+      if (w > 0.01) {
+        if (totalValue <= 0.02) {
+          return { years: totalYears, index: account };
+        }
+        let r_eff = interestRate;
+        if (acc.accountName === "MARG" || acc.accountName === "NON-REG") {
+          r_eff = interestRate - dividendYield;
+        }
+
+        let denom = w - totalValue * r_eff;
+        if (denom > 0.01) {
+          let t_deplete = totalValue / denom;
+          if (t_deplete >= 0 && t_deplete < min_t_deplete) {
+            min_t_deplete = t_deplete;
+            depletingAccountIndex = account;
+          }
+        }
+      }
+    }
+
+    let step_dt = min_t_deplete;
+    let isDepletedInStep = depletingAccountIndex !== -1;
+
+    for (let account = 0; account < startingAccountState.accounts.length; account++) {
+      let acc = currentState.accounts[account];
+      let totalValue = acc.totalValue;
+
+      let effectiveGrowth = interestRate - dividendYield;
+      acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * effectiveGrowth * step_dt;
+      if (acc.accountName === "TFSA" || acc.accountName === "RRSP") {
+        acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * dividendYield * step_dt;
+      }
+      totalValue = acc.principalAmount + acc.capitalGainsAmount;
+
+      if (totalValue > 0) {
+        let withdrawAmount = preTaxWithdrawals[account] * step_dt;
+        acc.principalAmount -= withdrawAmount * acc.principalAmount / totalValue;
+        acc.capitalGainsAmount -= withdrawAmount * acc.capitalGainsAmount / totalValue;
+      }
+
+      roundAccountToNearestCent(currentState, account);
+    }
+
+    if (startingAccountState.inflationRate > 0) {
+      currentState.postTaxAmountNeededPerYear *= Math.pow(1 + startingAccountState.inflationRate, step_dt);
+    }
+
+    if (isDepletedInStep) {
+      let depAcc = currentState.accounts[depletingAccountIndex];
+      depAcc.principalAmount = 0;
+      depAcc.capitalGainsAmount = 0;
+    }
+
+    totalYears += step_dt;
+    currentYear += step_dt;
+
+    if (isDepletedInStep) {
+      return { years: totalYears, index: depletingAccountIndex };
     }
   }
+
+  return { years: Infinity, index: -1 };
+}
+
+function calculateYearsUntilFirstAccountDepletes(node: ScenarioNode, useRealBrackets: boolean = true) {
+  let isOptimization = node.scenario.calculationPoint && node.scenario.calculationPoint.length > 0;
+  let targetPercentagesOrWithdrawals = isOptimization ? node.scenario.calculationPoint : node.scenario.preTaxAmounts;
+
+  let result = findFirstAccountDepletionStepByStep(
+    node.startingAccountState,
+    targetPercentagesOrWithdrawals,
+    useRealBrackets,
+    isOptimization
+  );
+
+  node.scenario.yearsToFirstAccountDepletion = result.years;
+  node.scenario.indexOfFirstAccountDepletion = result.index;
 
   if (node.scenario.yearsToFirstAccountDepletion === Infinity) {
     node.scenario.yearsToDepletion = Infinity;
@@ -929,7 +1070,7 @@ function calculateChildren(parent: ScenarioNode, useRealBrackets: boolean) {
 }
 
 function calculateYearsUntilAccountsAreEmpty(parentNode: ScenarioNode, useRealBrackets: boolean): number {
-  calculateYearsUntilFirstAccountDepletes(parentNode);
+  calculateYearsUntilFirstAccountDepletes(parentNode, useRealBrackets);
   if (parentNode.scenario.yearsToFirstAccountDepletion !== Infinity) {
     calculateEndingAccountState(parentNode, useRealBrackets);
     generateChildrenAndCalculate(parentNode, useRealBrackets);
@@ -1007,18 +1148,14 @@ function roundAccountToNearestCent(yearEndState: AccountState, accountIdx: numbe
   }
 }
 
-function calculateYearsUntilFirstAccountDepletesForPostprocessor(startingAccountState: AccountState, withdrawalsPerYear: number[]): number {
-  let minYears = Infinity;
-  for (let i = 0; i < startingAccountState.accounts.length; i++) {
-    let account = startingAccountState.accounts[i];
-    let annualWithdrawal = withdrawalsPerYear[i];
-    let interestRate = startingAccountState.interestRate;
-    let years = calcYearsUntilDepletion(account.totalValue, annualWithdrawal, interestRate, startingAccountState.inflationRate);
-    if (years < minYears) {
-      minYears = years;
-    }
-  }
-  return minYears;
+function calculateYearsUntilFirstAccountDepletesForPostprocessor(startingAccountState: AccountState, withdrawalsPerYear: number[], useRealBrackets: boolean = true): number {
+  let result = findFirstAccountDepletionStepByStep(
+    startingAccountState,
+    withdrawalsPerYear,
+    useRealBrackets,
+    false
+  );
+  return result.years;
 }
 
 function calculateResultStatePerYear(
@@ -1035,69 +1172,81 @@ function calculateResultStatePerYear(
     return;
   }
 
-  let partialYear = Math.ceil(burndown[0].year) - burndown[0].year;
-  let willItFillToNextYear = (yearsToFirstAccountDepletion - partialYear) > 0;
   let dividendYield = currentState.dividendYield || 0.0;
   let interestRate = currentState.interestRate;
-
-  if (burndown[0] !== null && burndown[0].year !== 0.0 && willItFillToNextYear) {
-    let yearEndState = currentState.cloneAccountState();
-    let preTaxWithdrawals = isOptimization
-      ? getPreTaxWithdrawals(currentState, targetPercentagesOrWithdrawals, useRealBrackets)
-      : targetPercentagesOrWithdrawals;
-
-    for (let account = 0; account < startingAccountState.accounts.length; account++) {
-      let acc = yearEndState.accounts[account];
-      let totalValue = acc.totalValue;
-
-      let effectiveGrowth = interestRate - dividendYield;
-      acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * effectiveGrowth * partialYear;
-      if (acc.accountName === "TFSA" || acc.accountName === "RRSP") {
-        // Reinvest dividends inside tax-sheltered accounts for partial year
-        acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * dividendYield * partialYear;
-      }
-      totalValue = acc.principalAmount + acc.capitalGainsAmount;
-
-      if (totalValue > 0) {
-        let withdrawAmount = preTaxWithdrawals[account] * partialYear;
-        acc.principalAmount -= withdrawAmount * acc.principalAmount / totalValue;
-        acc.capitalGainsAmount -= withdrawAmount * acc.capitalGainsAmount / totalValue;
-      }
-
-      roundAccountToNearestCent(yearEndState, account);
-    }
-
-    burndown.push(new BurndownTimeEvent(yearEndState, Math.ceil(burndown[0].year), preTaxWithdrawals));
-    currentState = yearEndState;
-    yearsToFirstAccountDepletion -= partialYear;
-  }
-
-  let year = 1;
   const maxSimulationYears = 100;
-  const startYearCeil = Math.ceil(burndown[0].year);
-  while (year < yearsToFirstAccountDepletion && (year + startYearCeil) <= maxSimulationYears) {
+  
+  let currentYear = burndown[0].year;
+
+  while (currentYear < maxSimulationYears) {
     if (currentState.accounts.every(acc => acc.totalValue < 0.02)) {
       break;
     }
-    let yearEndState = currentState.cloneAccountState();
+
+    // Determine step size dt to align to integer years
+    let dt = 1.0;
+    const isIntegerYear = Math.abs(currentYear - Math.round(currentYear)) < 1e-6;
+    if (!isIntegerYear) {
+      dt = Math.ceil(currentYear) - currentYear;
+    }
+    if (dt < 0.001) {
+      dt = 1.0;
+    }
+    
+    if (currentYear + dt > maxSimulationYears) {
+      dt = maxSimulationYears - currentYear;
+    }
+    if (dt <= 0) break;
+
+    // Get active pre-tax withdrawals (rates) for this step
     let preTaxWithdrawals = isOptimization
       ? getPreTaxWithdrawals(currentState, targetPercentagesOrWithdrawals, useRealBrackets)
       : targetPercentagesOrWithdrawals;
 
+    // Find if any active account depletes during this step of size dt
+    let min_t_deplete = dt;
+    let depletingAccountIndex = -1;
+
+    for (let account = 0; account < startingAccountState.accounts.length; account++) {
+      let acc = currentState.accounts[account];
+      let totalValue = acc.totalValue;
+      let w = preTaxWithdrawals[account];
+
+      if (w > 0.01 && totalValue > 0.02) {
+        let r_eff = interestRate;
+        if (acc.accountName === "MARG" || acc.accountName === "NON-REG") {
+          r_eff = interestRate - dividendYield;
+        }
+
+        let denom = w - totalValue * r_eff;
+        if (denom > 0.01) {
+          let t_deplete = totalValue / denom;
+          if (t_deplete >= 0 && t_deplete < min_t_deplete) {
+            min_t_deplete = t_deplete;
+            depletingAccountIndex = account;
+          }
+        }
+      }
+    }
+
+    // Run the step with duration step_dt
+    let step_dt = min_t_deplete;
+    let isDepletedInStep = depletingAccountIndex !== -1;
+
+    let yearEndState = currentState.cloneAccountState();
     for (let account = 0; account < startingAccountState.accounts.length; account++) {
       let acc = yearEndState.accounts[account];
       let totalValue = acc.totalValue;
 
       let effectiveGrowth = interestRate - dividendYield;
-      acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * effectiveGrowth;
+      acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * effectiveGrowth * step_dt;
       if (acc.accountName === "TFSA" || acc.accountName === "RRSP") {
-        // Reinvest dividends inside tax-sheltered accounts
-        acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * dividendYield;
+        acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * dividendYield * step_dt;
       }
       totalValue = acc.principalAmount + acc.capitalGainsAmount;
 
       if (totalValue > 0) {
-        let withdrawAmount = preTaxWithdrawals[account];
+        let withdrawAmount = preTaxWithdrawals[account] * step_dt;
         acc.principalAmount -= withdrawAmount * acc.principalAmount / totalValue;
         acc.capitalGainsAmount -= withdrawAmount * acc.capitalGainsAmount / totalValue;
       }
@@ -1106,52 +1255,24 @@ function calculateResultStatePerYear(
     }
 
     if (startingAccountState.inflationRate > 0) {
-      yearEndState.postTaxAmountNeededPerYear *= (1 + startingAccountState.inflationRate);
+      yearEndState.postTaxAmountNeededPerYear *= Math.pow(1 + startingAccountState.inflationRate, step_dt);
     }
 
-    burndown.push(new BurndownTimeEvent(yearEndState.cloneAccountState(), year + Math.ceil(burndown[0].year), preTaxWithdrawals));
+    // Force exact 0.0 to avoid floating point noise on depletion
+    if (isDepletedInStep) {
+      let depAcc = yearEndState.accounts[depletingAccountIndex];
+      depAcc.principalAmount = 0;
+      depAcc.capitalGainsAmount = 0;
+    }
+
+    const nextYear = currentYear + step_dt;
+    burndown.push(new BurndownTimeEvent(yearEndState.cloneAccountState(), nextYear, preTaxWithdrawals));
+    
     currentState = yearEndState;
-    year += 1;
-  }
+    currentYear = nextYear;
 
-  let partialYearEnd = yearsToFirstAccountDepletion - Math.floor(yearsToFirstAccountDepletion);
-  if (partialYearEnd > 0.01 && !currentState.accounts.every(acc => acc.totalValue < 0.02)) {
-    let yearEndState = currentState.cloneAccountState();
-    let preTaxWithdrawals = isOptimization
-      ? getPreTaxWithdrawals(currentState, targetPercentagesOrWithdrawals, useRealBrackets)
-      : targetPercentagesOrWithdrawals;
-
-    for (let account = 0; account < startingAccountState.accounts.length; account++) {
-      let acc = yearEndState.accounts[account];
-      let totalValue = acc.totalValue;
-
-      let effectiveGrowth = interestRate - dividendYield;
-      acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * effectiveGrowth * partialYearEnd;
-      if (acc.accountName === "TFSA" || acc.accountName === "RRSP") {
-        // Reinvest dividends inside tax-sheltered accounts for partial year
-        acc.capitalGainsAmount += (acc.principalAmount + acc.capitalGainsAmount) * dividendYield * partialYearEnd;
-      }
-      totalValue = acc.principalAmount + acc.capitalGainsAmount;
-
-      if (totalValue > 0) {
-        let withdrawAmount = preTaxWithdrawals[account] * partialYearEnd;
-        acc.principalAmount -= withdrawAmount * acc.principalAmount / totalValue;
-        acc.capitalGainsAmount -= withdrawAmount * acc.capitalGainsAmount / totalValue;
-      }
-
-      roundAccountToNearestCent(yearEndState, account);
-    }
-
-    if (willItFillToNextYear) {
-      const targetYear = yearsToFirstAccountDepletion + Math.ceil(burndown[0].year);
-      if (targetYear <= maxSimulationYears) {
-        burndown.push(new BurndownTimeEvent(yearEndState, targetYear, preTaxWithdrawals));
-      }
-    } else {
-      const targetYear = yearsToFirstAccountDepletion + burndown[0].year;
-      if (targetYear <= maxSimulationYears) {
-        burndown.push(new BurndownTimeEvent(yearEndState, targetYear, preTaxWithdrawals));
-      }
+    if (isDepletedInStep) {
+      break;
     }
   }
 }
@@ -1187,7 +1308,7 @@ function generateBurndownUntilFirstAccountDepletes(
   newBurndown.push(startingEvent);
 
   let yearsToFirstAccountDepletion = calculateYearsUntilFirstAccountDepletesForPostprocessor(startingAccountState, initialPreTax);
-  if (yearsToFirstAccountDepletion < 1) {
+  if (yearsToFirstAccountDepletion < 0.001) {
     return newBurndown;
   }
 
@@ -1287,9 +1408,14 @@ export function computeBurndownMinimization(startingState: AccountState, useReal
   return burndown;
 }
 
-export function runSimulationMain(startingState: AccountState, withdrawals: number[], startingYear: number): ScenarioNode | null {
+export function runSimulationMain(startingState: AccountState, withdrawals: number[], startingYear: number, percentages?: number[]): ScenarioNode | null {
   let scenario = new Scenario();
-  scenario.preTaxAmounts = withdrawals;
+  if (percentages && percentages.length > 0) {
+    scenario.calculationPoint = percentages;
+    scenario.preTaxAmounts = getPreTaxWithdrawals(startingState, percentages, true);
+  } else {
+    scenario.preTaxAmounts = withdrawals;
+  }
 
   let root = new ScenarioNode(
     startingState,
@@ -1299,7 +1425,7 @@ export function runSimulationMain(startingState: AccountState, withdrawals: numb
     0
   );
 
-  calculateYearsUntilFirstAccountDepletes(root);
+  calculateYearsUntilFirstAccountDepletes(root, true);
   if (root.scenario.yearsToFirstAccountDepletion !== Infinity) {
     calculateEndingAccountState(root, true);
   }
@@ -1309,8 +1435,8 @@ export function runSimulationMain(startingState: AccountState, withdrawals: numb
   return root;
 }
 
-export function computeBurndownSimulation(startingState: AccountState, withdrawals: number[], startingYear: number): BurndownTimeEvent[] | null {
-  let root = runSimulationMain(startingState, withdrawals, startingYear);
+export function computeBurndownSimulation(startingState: AccountState, withdrawals: number[], startingYear: number, percentages?: number[]): BurndownTimeEvent[] | null {
+  let root = runSimulationMain(startingState, withdrawals, startingYear, percentages);
   if (root === null) {
     return null;
   }
@@ -1430,8 +1556,102 @@ export class LocalOptimizerService {
       Number(form.margWithdraw || 0)
     ];
     const startingYear = Number(form.startingYear || 0);
-    const events = computeBurndownSimulation(startingState, withdrawals, startingYear);
+
+    let percentages: number[] | undefined = undefined;
+    if (form.usePercentages) {
+      percentages = [
+        Number(form.tfsaPercent || 0) / 100,
+        Number(form.rrspPercent || 0) / 100,
+        Number(form.margPercent || 0) / 100
+      ];
+    }
+
+    const events = computeBurndownSimulation(startingState, withdrawals, startingYear, percentages);
     if (!events) return null;
     return events.map(e => this.serializeEvent(e, startingState.accounts));
   }
+
+  runRandomSimulation(form: any): any[] | null {
+    const startingState = this.createAccountStateFromForm(form);
+    let root: ScenarioNode | null = null;
+    let currentNode: ScenarioNode | null = null;
+    let currentState = startingState.cloneAccountState();
+
+    let level = 1;
+    let currentYear = 0;
+    const maxStages = 10;
+    const useRealBrackets = this.useRealBrackets;
+
+    while (currentState.accounts.length > 0 && level <= maxStages) {
+      let numAccounts = currentState.accounts.length;
+      let activeIndices: number[] = [];
+      for (let i = 0; i < numAccounts; i++) {
+        if (currentState.accounts[i].getTotalValue() > 0.02) {
+          activeIndices.push(i);
+        }
+      }
+
+      let percentages = Array.from({ length: numAccounts }, () => 0.0);
+      if (activeIndices.length === 0) {
+        break;
+      } else if (activeIndices.length === 1) {
+        percentages[activeIndices[0]] = 1.0;
+      } else {
+        let rands = activeIndices.map(() => Math.random());
+        let sum = rands.reduce((a, b) => a + b, 0);
+        if (sum === 0) {
+          activeIndices.forEach(idx => percentages[idx] = 1.0 / activeIndices.length);
+        } else {
+          activeIndices.forEach((idx, i) => percentages[idx] = rands[i] / sum);
+        }
+      }
+
+      let scenario = new Scenario();
+      scenario.calculationPoint = percentages;
+      scenario.preTaxAmounts = getPreTaxWithdrawals(currentState, percentages, useRealBrackets);
+
+      let node = new ScenarioNode(
+        currentState,
+        null,
+        level,
+        scenario,
+        0
+      );
+
+      calculateYearsUntilFirstAccountDepletes(node, useRealBrackets);
+
+      if (node.scenario.yearsToFirstAccountDepletion === Infinity || isNaN(node.scenario.yearsToFirstAccountDepletion)) {
+        node.scenario.yearsToFirstAccountDepletion = 100 - currentYear;
+        calculateEndingAccountState(node, useRealBrackets);
+      } else {
+        calculateEndingAccountState(node, useRealBrackets);
+      }
+
+      if (!root) {
+        root = node;
+      } else {
+        currentNode!.optimalChild = node;
+      }
+      currentNode = node;
+
+      if (!node.endingAccountState || node.endingAccountState.accounts.length === 0) {
+        break;
+      }
+
+      currentState = node.endingAccountState;
+      currentYear += node.scenario.yearsToFirstAccountDepletion;
+      level++;
+
+      if (currentYear >= 100) {
+        break;
+      }
+    }
+
+    if (!root) return null;
+
+    let burndown: BurndownTimeEvent[] = [];
+    burndownStageN(root, burndown, 0, useRealBrackets);
+    return burndown.map(e => this.serializeEvent(e, startingState.accounts));
+  }
 }
+

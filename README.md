@@ -1,166 +1,49 @@
-# example
+# Nest Egg Optimizer
 
-This repository contains a small Spring Boot backend plus a few Angular frontends used for experimentation/demos.
+A client-side retirement portfolio withdrawal simulator and tax optimizer. It models federal and provincial progressive taxes, investment growth, inflation, and Canadian-specific dividend tax credits to help users plan tax-efficient retirement decumulation.
 
-## Repository layout
+---
 
-- **`demo/`**
-  - Spring Boot (Java 17) backend.
-  - Exposes a couple simple endpoints (`/hello`, `/all`) and contains tax/withdrawal optimization utilities.
-- **`demo-client/`**
-  - Angular frontend that calls the Spring Boot backend on `http://localhost:8081`.
-  - Includes chart components (ngx-charts / chart.js wrappers) and a simple `HelloService`.
-- **`hello-world/`**
-  - Angular app generated with Angular CLI (includes SSR scaffolding).
-- **`demo-2/`**
-  - Another Angular app (angular.io example-style project).
+## 🏗️ System Architecture
 
-## Backend (`demo/`) overview
+> [!IMPORTANT]
+> **This application runs 100% locally in the browser.**
+> All mathematical optimization searches, tax gross-up solvers, and portfolio simulations are executed in client-side TypeScript. No Java or Python backend is required to run the application.
 
-### Entry point
+- **`demo-client/`**: The active Angular 17 frontend application containing the entire calculation engine in TypeScript.
+- **`obsolete/`**: Contains legacy backend reference implementations (Java Spring Boot, Python) that are no longer used.
 
-- **`demo/src/main/java/com/example/demo/DemoApplication.java`**
-  - Spring Boot application entry.
-  - Starts the web server.
+---
 
-### REST API
-
-Defined in **`demo/src/main/java/com/example/demo/Controller.java`**.
-
-- **`GET /hello`**
-  - Returns: plain text `"Hello, World!"`
-  - CORS: allows `http://localhost:4200`
-- **`GET /all`**
-  - Returns: JSON array of `TaxBracket` rows (currently loaded from `demo/src/main/resources/tax-brackets.txt`)
-  - CORS: allows `http://localhost:4200`
-
-### Persistence model
-
-- **`demo/src/main/java/com/example/demo/model/TaxBracket.java`**
-  - JPA entity mapped to table `tax_bracket`.
-  - Fields:
-    - `index` (primary key)
-    - `lower_bound`, `upper_bound`, `rate`
-- **`demo/src/main/java/com/example/demo/repository/TaxBracketRepository.java`**
-  - `JpaRepository<TaxBracket, Integer>` used by the controller/services.
-
-### Core calculation/optimization services
-
-These are currently implemented as utility-style services with a lot of static methods:
-
-- **`TaxCalculationService`**
-  - Loads tax brackets from DB on startup (`@PostConstruct`).
-  - `calculatePreTaxAmount(afterTaxAmount)` converts an after-tax target to a pre-tax amount by walking the bracket table.
-- **`TaxMinimizationService`**
-  - Brute-force/iterative search across withdrawal percentage permutations.
-  - Uses `FinanceUtility` for time-to-depletion math and `TaxCalculationService` to gross-up taxable withdrawals.
-- **`FinanceUtility`**
-  - Independent finance helper math (years until depletion, final value with fractional years).
-
-### Configuration
-
-- **`demo/src/main/resources/application.properties`**
-  - Server port: `8081`
-  - Datasource: currently disabled (backend is file-backed for now)
-
-- **`demo/src/main/resources/tax-brackets.txt`**
-  - Dummy tax bracket data used when running without a DB.
-
-**Important:** the current `application.properties` includes credentials. For real usage, move these to environment variables (or a secrets manager) and keep them out of git history.
-
-## Frontend (`demo-client/`) overview
-
-### Entry point
-
-- **`demo-client/src/main.ts`** bootstraps **`AppModule`**.
-
-### Backend integration
-
-- **`demo-client/src/app/services/HelloService.ts`**
-  - Calls backend: `GET http://localhost:8081/hello`
-  - Returns the response as `text`.
-
-- **`demo-client/src/app/app.component.ts`**
-  - On load (`ngOnInit`), subscribes to `HelloService.getServerMessage()` and prints/displays the response.
-
-### Routing
-
-- **`demo-client/src/app/app-routing.module.ts`**
-  - Routes for `component1` and `component2` (plus auxiliary outlet routes).
-
-## How to run
+## 🚀 How to Run the Application
 
 ### Prerequisites
+- [Node.js](https://nodejs.org/) (LTS recommended) and npm.
 
-- Java 17+
-- Maven (or use the included `mvnw` wrapper in `demo/`)
-- Node.js + npm
-- Angular CLI (optional; `npx ng ...` also works)
-
-### Start the backend
-
-From the repo root (PowerShell):
-
-```powershell
-./start-backend.ps1
-```
-
-Or from `demo/`:
-
-```bash
-./mvnw spring-boot:run
-```
-
-Backend should start on:
-
-- `http://localhost:8081`
-
-### Start the demo frontend (`demo-client/`)
-
-From the repo root (PowerShell):
-
+### Quick Start
+Run the following PowerShell command in the repository root:
 ```powershell
 ./start-frontend.ps1
 ```
+This script will install dependencies (if missing) and launch the local Angular development server.
 
-Run on a different port (example):
+Open the application at:
+- **`http://localhost:4200`**
 
-```powershell
-./start-frontend.ps1 -Port 4021
-```
+---
 
-From `demo-client/`:
+## 📂 Codebase Orientation
 
-```bash
-npm install
-npm start
-```
+All active development is done inside `demo-client/src/app/`:
+- **TypeScript Optimization Engine**: [local-optimizer.service.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/services/local-optimizer.service.ts)
+- **Assumptions Input Form**: [userinput.component.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/userinput/userinput.component.ts)
+- **Optimal Chart view**: [chart.component.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/chart/chart.component.ts)
+- **Manual Test Strategy**: [self-test-chart.component.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/self-test-chart/self-test-chart.component.ts)
+- **Monte Carlo Component**: [random-strats.component.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/random-strats/random-strats.component.ts)
+- **Shared State Management**: [SharedService.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/services/SharedService.ts) and [SharedDataService.ts](file:///c:/Users/rntsa/Documents/GitHub/example/demo-client/src/app/services/SharedDataService.ts)
 
-Default Angular dev server is usually:
+---
 
-- `http://localhost:4200`
-
-Then verify:
-
-- Frontend calls `GET http://localhost:8081/hello`
-
-### Start the other Angular apps
-
-From either `hello-world/` or `demo-2/`:
-
-```bash
-npm install
-npm start
-```
-
-## Where to look first (quick orientation)
-
-- **Backend API**: `demo/src/main/java/com/example/demo/Controller.java`
-- **DB entity & repository**: `demo/src/main/java/com/example/demo/model/TaxBracket.java`, `.../repository/TaxBracketRepository.java`
-- **Tax logic**: `demo/src/main/java/com/example/demo/service/TaxCalculationService.java`, `TaxMinimizationService.java`
-- **Frontend API client**: `demo-client/src/app/services/HelloService.ts`
-
-## Notes / known rough edges
-
-- The backend currently hardcodes/prints a lot to stdout and has some utility-style static methods; if you plan to evolve this into a production service, consider refactoring toward request/response DTOs and non-static, testable Spring services.
-- CORS is currently configured per-endpoint to allow `http://localhost:4200`. If you run the frontend on a different port, you’ll need to adjust CORS.
+## 🔍 Regression & Parity Verification
+We maintain parity between our client-side TypeScript engine and the reference Java/Python backends.
+- **`compare_results.py`**: A validation script that sends identical test payloads to the reference backends and compares their output structure and values with the frontend to ensure mathematical parity and prevent logic regressions.

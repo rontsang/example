@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "tax_env_rs"
+version = "0.1.0"
+description = "High-speed Rust PyO3 environment for Canadian retirement tax optimization (stochastic & non-stochastic)"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
+module-name = "tax_env_rs"

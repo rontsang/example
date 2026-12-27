@@ -21,6 +21,7 @@ export class AppComponent implements OnInit {
 
 
   activeMobileView: 'input' | 'output' = 'input';
+  currentView: string = 'rl-optimizer';
 
   private lastPixelRatio = window.devicePixelRatio;
 
@@ -39,6 +40,15 @@ export class AppComponent implements OnInit {
 
   switchToInputView() {
     this.activeMobileView = 'input';
+  }
+
+  openModelComparisons() {
+    this.sharedService.setCurrentView('model-comparisons');
+    this.activeMobileView = 'output';
+  }
+
+  openOptimizerHome() {
+    this.sharedService.setCurrentView('rl-optimizer');
   }
 
 
@@ -62,6 +72,10 @@ export class AppComponent implements OnInit {
           this.content = `Error with status: ${err.status}`;
         }
       }
+    });
+
+    this.sharedService.currentView$.subscribe(v => {
+      this.currentView = v;
     });
 
     this.sharedService.calculateTriggered$.subscribe(triggered => {

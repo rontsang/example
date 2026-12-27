@@ -54,9 +54,143 @@ export class UserInputComponent implements OnInit, OnDestroy {
     inflationRate: new FormControl(FORM_CONFIG.defaults.inflationRate),
     amountPerYear: new FormControl(FORM_CONFIG.defaults.amountPerYear),
     variance: new FormControl(FORM_CONFIG.defaults.variance || 10),
-    province: new FormControl(FORM_CONFIG.defaults.province)
+    province: new FormControl(FORM_CONFIG.defaults.province),
+    currentAge: new FormControl(FORM_CONFIG.defaults.currentAge),
+    lifeExpectancy: new FormControl(FORM_CONFIG.defaults.lifeExpectancy),
+    targetFutureAmount: new FormControl(FORM_CONFIG.defaults.targetFutureAmount),
+    targetEndYear: new FormControl(FORM_CONFIG.defaults.targetEndYear),
+    charityRatioPct: new FormControl(FORM_CONFIG.defaults.charityRatioPct),
+    protectPrincipalP10: new FormControl(FORM_CONFIG.defaults.protectPrincipalP10),
+    safetyFloorAmount: new FormControl(FORM_CONFIG.defaults.safetyFloorAmount),
+    safetyFloorWorstPct: new FormControl(FORM_CONFIG.defaults.safetyFloorWorstPct),
+    floorLockGuardrail: new FormControl(FORM_CONFIG.defaults.floorLockGuardrail),
+    maritalStatus: new FormControl(FORM_CONFIG.defaults.maritalStatus),
+    safetyMode: new FormControl(FORM_CONFIG.defaults.safetyMode),
+    enableSpendingSmile: new FormControl(FORM_CONFIG.defaults.enableSpendingSmile)
   });
   currentValue = 0;
+  isDeterministicView = false;
+  showLegacyControls = false;
+  extraSafetyRules: { amount: number; worstPct: number }[] = [];
+  lifeEvents: { id: string; label: string; startAge: number; endAge: number; annualAmount: number; enabled?: boolean }[] = [];
+  spendMode: 'amount' | 'pct' = 'amount';
+  spendPctOfNetWorth: number = 4.0;
+  spendMinAmount: number = 50000;
+  spendMaxAmount: number = 250000;
+  private isOptimizerView = true;
+  private hasSurplus = false;
+
+  get startingNetWorth(): number {
+    const t = Number(String(this.userForm.get('tfsaAmount')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+    const r = Number(String(this.userForm.get('rrspAmount')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+    const m = Number(String(this.userForm.get('margAmountPrincipal')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+    return Math.max(0, t + r + m);
+  }
+
+  setSpendMode(mode: 'amount' | 'pct'): void {
+    if (this.spendMode === mode) return;
+    this.spendMode = mode;
+    const nw = this.startingNetWorth;
+    if (mode === 'pct' && nw > 0) {
+      const curSpend = Number(String(this.userForm.get('amountPerYear')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      this.spendPctOfNetWorth = Number(((curSpend / nw) * 100).toFixed(2));
+    }
+    try {
+      localStorage.setItem('northrunway_spend_mode_v1', mode);
+      localStorage.setItem('northrunway_spend_pct_v1', String(this.spendPctOfNetWorth));
+    } catch {}
+    this.emitCombinedInputData();
+  }
+
+  onSpendPctChange(): void {
+    const pct = Math.max(0, Math.min(25, Number(this.spendPctOfNetWorth) || 0));
+    this.spendPctOfNetWorth = pct;
+    const raw = Math.round(this.startingNetWorth * (pct / 100));
+    const minA = Math.max(0, Number(this.spendMinAmount) || 0);
+    const maxA = Number(this.spendMaxAmount) > 0 ? Number(this.spendMaxAmount) : Infinity;
+    const computed = Math.round(Math.min(maxA, Math.max(minA, raw)));
+    this.userForm.patchValue({ amountPerYear: computed }, { emitEvent: true });
+    try {
+      localStorage.setItem('northrunway_spend_pct_v1', String(pct));
+    } catch {}
+    this.emitCombinedInputData();
+  }
+
+  onSpendBoundsChange(): void {
+    const minA = Math.max(0, Number(this.spendMinAmount) || 0);
+    const maxRaw = Math.max(0, Number(this.spendMaxAmount) || 0);
+    this.spendMinAmount = minA;
+    this.spendMaxAmount = maxRaw > 0 && maxRaw < minA ? minA : maxRaw;
+    try {
+      localStorage.setItem('northrunway_spend_min_v1', String(this.spendMinAmount));
+      localStorage.setItem('northrunway_spend_max_v1', String(this.spendMaxAmount));
+    } catch {}
+    this.onSpendPctChange();
+  }
+
+  addSafetyRule(): void {
+    this.extraSafetyRules.push({ amount: 1500000, worstPct: 5 });
+    this.emitCombinedInputData();
+  }
+
+  removeSafetyRule(idx: number): void {
+    this.extraSafetyRules.splice(idx, 1);
+    this.onSafetyRulesChange();
+  }
+
+  onSafetyRulesChange(): void {
+    this.emitCombinedInputData();
+  }
+
+  addLifeEvent(): void {
+    const curAge = Number(this.userForm.get('currentAge')?.value) || 35;
+    this.lifeEvents.push({
+      id: `ev_${Date.now()}`,
+      label: 'Mortgage Paid',
+      startAge: curAge + 10,
+      endAge: 80,
+      annualAmount: 24000,
+      enabled: true
+    });
+    this.onLifeEventsChange();
+  }
+
+  removeLifeEvent(idx: number): void {
+    this.lifeEvents.splice(idx, 1);
+    this.onLifeEventsChange();
+  }
+
+  onLifeEventsChange(): void {
+    try {
+      localStorage.setItem('northrunway_life_events_v1', JSON.stringify(this.lifeEvents));
+    } catch {}
+    this.emitCombinedInputData();
+  }
+
+  private emitCombinedInputData(): void {
+    this.sharedDataService.updateInputData({
+      ...this.userForm.value,
+      spendMode: this.spendMode,
+      spendPctOfNetWorth: this.spendPctOfNetWorth,
+      spendMinAmount: this.spendMinAmount,
+      spendMaxAmount: this.spendMaxAmount,
+      extraSafetyRules: this.extraSafetyRules.map(r => ({
+        amount: Number(r.amount) || 0,
+        worstPct: Number(r.worstPct) || 10
+      })),
+      lifeEvents: this.lifeEvents.map(ev => {
+        const s = Math.max(18, Math.min(110, Number(ev.startAge) || 35));
+        const e = Math.max(s, Math.min(110, Number(ev.endAge) || s));
+        return {
+          ...ev,
+          startAge: s,
+          endAge: e,
+          annualAmount: Number(ev.annualAmount) || 0,
+          enabled: ev.enabled !== false
+        };
+      })
+    });
+  }
 
   // Custom asset mix properties
   isAssetMixExpanded = false;
@@ -83,21 +217,39 @@ export class UserInputComponent implements OnInit, OnDestroy {
     this.userForm.valueChanges.pipe(
       debounceTime(300)
     ).subscribe((val) => {
+      if (this.spendMode === 'pct' && this.startingNetWorth > 0) {
+        const expectedSpend = Math.round(this.startingNetWorth * (this.spendPctOfNetWorth / 100));
+        const curSpend = Number(String(val.amountPerYear ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+        if (Math.abs(expectedSpend - curSpend) > 50) {
+          this.userForm.patchValue({ amountPerYear: expectedSpend }, { emitEvent: false });
+          val.amountPerYear = expectedSpend;
+        }
+      }
       if (!this.isCalculatingMix && val.variance !== undefined) {
         this.updateMixFromVariance(Number(val.variance));
       }
       try {
+        localStorage.setItem('userInputFormValues', JSON.stringify(val));
         sessionStorage.setItem('userInputFormValues', JSON.stringify(val));
       } catch (e) {
-        console.error("Failed to save form values to sessionStorage:", e);
+        console.error("Failed to save form values to storage:", e);
       }
       this.sharedService.notifyChartIsObsolete(true);
-      this.sharedDataService.updateInputData(this.userForm.value);
+      this.emitCombinedInputData();
       this.sendForm();
     });}
 
   ngOnInit(): void {
-    const savedValuesStr = sessionStorage.getItem('userInputFormValues');
+    this.sharedService.currentView$.subscribe(view => {
+      this.isDeterministicView = view === 'graph' || view === 'table';
+      this.isOptimizerView = view === 'graph' || view === 'table' || view === 'rl-optimizer';
+      this.showLegacyControls = this.isOptimizerView && this.hasSurplus;
+    });
+    this.sharedService.hasSurplus$.subscribe(surplus => {
+      this.hasSurplus = surplus;
+      this.showLegacyControls = this.isOptimizerView && this.hasSurplus;
+    });
+    const savedValuesStr = localStorage.getItem('userInputFormValues') || sessionStorage.getItem('userInputFormValues');
     if (savedValuesStr) {
       try {
         const savedValues = JSON.parse(savedValuesStr);
@@ -112,10 +264,10 @@ export class UserInputComponent implements OnInit, OnDestroy {
           migrated = true;
         }
 
-        // Migrate old default inputs (0 income, 1% inflation, 80k/85k spend, 0% dividend) to new default values
-        const isOldIncome = (savedValues.income === 0 || savedValues.income === undefined);
+        // Migrate old default inputs (0/5k income, 1% inflation, 60k/80k spend, 0% dividend) to new default values (25k income, 85k spend)
+        const isOldIncome = (savedValues.income === 0 || savedValues.income === 5000 || savedValues.income === undefined);
         const isOldInflation = (savedValues.inflationRate === 1.0 || savedValues.inflationRate === undefined);
-        const isOldSpend = (savedValues.amountPerYear === 80000 || savedValues.amountPerYear === 85000 || savedValues.amountPerYear === undefined);
+        const isOldSpend = (savedValues.amountPerYear === 60000 || savedValues.amountPerYear === 80000 || savedValues.amountPerYear === undefined);
         const isOldDividend = (savedValues.dividendYield === 0.0 || savedValues.dividendYield === undefined);
         if (isOldIncome || isOldInflation || isOldSpend || isOldDividend) {
           if (isOldIncome) savedValues.income = FORM_CONFIG.defaults.income;
@@ -125,8 +277,27 @@ export class UserInputComponent implements OnInit, OnDestroy {
           migrated = true;
         }
 
+        // One-time migration: align old placeholder 3%/2%/1% assumptions with 1985–2024 Vanguard defaults (9.2% / 2.5% / 3.1%)
+        const alignedKey = 'assumptionsAlignedVanguardV1';
+        if (!localStorage.getItem(alignedKey)) {
+          if (savedValues.interestRate === 3.0 || savedValues.interestRate === 3 || savedValues.interestRate === undefined) {
+            savedValues.interestRate = FORM_CONFIG.defaults.interestRate;
+            migrated = true;
+          }
+          if (savedValues.inflationRate === 2.0 || savedValues.inflationRate === 2 || savedValues.inflationRate === undefined) {
+            savedValues.inflationRate = FORM_CONFIG.defaults.inflationRate;
+            migrated = true;
+          }
+          if (savedValues.dividendYield === 1.0 || savedValues.dividendYield === 1 || savedValues.dividendYield === undefined) {
+            savedValues.dividendYield = FORM_CONFIG.defaults.dividendYield;
+            migrated = true;
+          }
+          try { localStorage.setItem(alignedKey, 'true'); } catch (se) {}
+        }
+
         if (migrated) {
           try {
+            localStorage.setItem('userInputFormValues', JSON.stringify(savedValues));
             sessionStorage.setItem('userInputFormValues', JSON.stringify(savedValues));
           } catch (se) {}
         }
@@ -180,8 +351,21 @@ export class UserInputComponent implements OnInit, OnDestroy {
       }
     });
 
-    const formData = this.userForm.value;
-    this.sharedDataService.updateInputData(formData);
+    try {
+      const savedMode = localStorage.getItem('northrunway_spend_mode_v1');
+      if (savedMode === 'amount' || savedMode === 'pct') this.spendMode = savedMode;
+      const savedPct = Number(localStorage.getItem('northrunway_spend_pct_v1'));
+      if (savedPct > 0 && savedPct <= 25) this.spendPctOfNetWorth = savedPct;
+    } catch {}
+    try {
+      const savedEvents = localStorage.getItem('northrunway_life_events_v1');
+      if (savedEvents) {
+        const parsed = JSON.parse(savedEvents);
+        if (Array.isArray(parsed)) this.lifeEvents = parsed.map(ev => ({ ...ev, enabled: ev.enabled !== false }));
+      }
+    } catch {}
+
+    this.emitCombinedInputData();
  
     this.sharedService.inputUpdateNeeded$.subscribe(updateNeeded => {
       this.updateNeeded = updateNeeded;

@@ -1,0 +1,62 @@
+<div class="mc-container">
+  <div class="mc-header-card">
+    <div class="mc-title-group">
+      <h3 class="mc-title">Monte Carlo Simulation</h3>
+      <p class="mc-subtitle">Simulates 1,000 random weight-allocation strategies.</p>
+    </div>
+
+    <!-- Comparative Metrics Grid -->
+    <div class="stats-grid">
+      <div class="stats-card">
+        <span class="stats-label">
+          Optimized Strategy
+          <span
+            *ngIf="bestLifespan > optimizedLifespan + 0.01"
+            class="mc-info-tip"
+            tabindex="0"
+            aria-label="Why can a rare random strategy beat the optimizer?"
+          >
+            ⓘ
+            <span class="mc-info-popover">
+              <strong>Why can a rare random run beat the optimizer?</strong><br>
+              1. <b>Discrete Grid:</b> The optimizer zooms on a finite percentage grid, whereas 1,000 random draws test continuous decimals that can land slightly between grid points.<br>
+              2. <b>±$50 Tax Tolerance:</b> The reverse-tax solver stops within $50/yr, which can shift depletion by a few weeks over 40+ years.<br>
+              3. <b>Bin Rounding:</b> Outcomes a few days apart can round into adjacent 1-month bars.
+            </span>
+          </span>
+        </span>
+        <strong class="stats-value text-green">{{ formatYearDecToMonths(optimizedLifespan) }}</strong>
+        <span class="stats-desc">Mathematically maximized path</span>
+      </div>
+      <div class="stats-card">
+        <span class="stats-label">Average Random</span>
+        <strong class="stats-value">{{ formatYearDecToMonths(averageLifespan) }}</strong>
+        <span class="stats-desc">Mean random strategy lifespan</span>
+      </div>
+      <div class="stats-card">
+        <span class="stats-label">Worst Random</span>
+        <strong class="stats-value text-red">{{ formatYearDecToMonths(worstLifespan) }}</strong>
+        <span class="stats-desc">Least tax-efficient random path</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chart Container -->
+  <div class="chart-wrapper" *ngIf="!tooHighIncome">
+    <canvas id="RandomStratsChart"></canvas>
+    
+    <!-- Calculating Overlay -->
+    <div class="chart-overlay" *ngIf="isCalculating">
+      <div class="spinner"></div>
+      <span>Running 1,000 simulations...</span>
+    </div>
+  </div>
+
+  <div class="rich-warning-container" *ngIf="tooHighIncome" style="margin-top: 30px; text-align: center;">
+    <div class="rich-emoji" style="font-size: 48px; margin-bottom: 15px;">💰</div>
+    <p class="rich-text" style="color: #e2e8f0; font-size: 16px; line-height: 1.6; max-width: 600px; margin: 0 auto;">
+      You're rich! <br><br>
+      Based on the inputs, you never run out of money. Try increasing annual spend amount to test this optimizer.
+    </p>
+  </div>
+</div>

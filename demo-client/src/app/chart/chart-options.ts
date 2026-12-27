@@ -28,8 +28,22 @@ const legendMarginPlugin = {
           ctx.fillStyle = '#ffffff'; // Matches legend text color
           ctx.textBaseline = 'middle';
           
-          const lifespanText = lifespan >= 100 ? '100+' : lifespan.toFixed(1);
-          const text = `Portfolio lasts: ${lifespanText} years`;
+          let lifespanText = '';
+          if (lifespan >= 100) {
+            lifespanText = '100+ years';
+          } else {
+            const years = Math.floor(lifespan);
+            const fractional = lifespan - years;
+            const months = Math.round(fractional * 12);
+            if (months === 0) {
+              lifespanText = `${years} years`;
+            } else if (months === 12) {
+              lifespanText = `${years + 1} years`;
+            } else {
+              lifespanText = `${years} yr, ${months} mo`;
+            }
+          }
+          const text = `Portfolio lasts: ${lifespanText}`;
           
           let x = chart.width - 20;
           let y = legend.top + (legend.height - 25) / 2;
@@ -77,11 +91,24 @@ const hoverLinePlugin = {
     }
   },
   afterDraw(chart: any) {
+    if (chart?.canvas?.id !== 'MyChart') return;
     const activeElements = chart.getActiveElements();
     if (activeElements && activeElements.length) {
       const activePoint = activeElements[0];
       const ctx = chart.ctx;
-      const x = activePoint.element.x;
+      let x = activePoint.element?.x;
+      if (x === undefined) {
+        const meta = chart.getDatasetMeta(activePoint.datasetIndex);
+        if (meta && meta.data && meta.data[activePoint.index]) {
+          x = meta.data[activePoint.index].x;
+        } else if (chart.scales && chart.scales.x) {
+          const dataset = chart.data.datasets[activePoint.datasetIndex];
+          const dataPoint: any = dataset?.data[activePoint.index];
+          const xVal = dataPoint?.x !== undefined ? dataPoint.x : dataPoint;
+          x = chart.scales.x.getPixelForValue(Number(xVal));
+        }
+      }
+      if (x === undefined) return;
       const topY = chart.scales.y.top;
       const bottomY = chart.scales.y.bottom;
 
@@ -137,7 +164,100 @@ const hoverLinePlugin = {
   }
 };
 
-Chart.register(zoomPlugin, legendMarginPlugin, hoverLinePlugin);
+const phaseSectionsPlugin = {
+  id: 'phaseSections',
+  afterDraw(chart: any) {
+    if (!chart.phaseSummaries || chart.phaseSummaries.length === 0) return;
+    const ctx = chart.ctx;
+    const xAxis = chart.scales.x;
+    const yAxis = chart.scales.y;
+    if (!xAxis || !yAxis) return;
+
+    ctx.save();
+
+    const colors = [
+      { bg: 'rgba(255, 255, 255, 0.02)', border: 'rgba(255, 255, 255, 0.12)', text: '#d1d1d1' },
+      { bg: 'rgba(255, 255, 255, 0.045)', border: 'rgba(255, 255, 255, 0.2)', text: '#ffffff' }
+    ];
+
+    const headerHeight = 28;
+
+    chart.phaseSummaries.forEach((phase: any, index: number) => {
+      const startX = xAxis.getPixelForValue(phase.startYear);
+      const isLastPhase = index === chart.phaseSummaries.length - 1;
+      let endX = xAxis.getPixelForValue(phase.endYear);
+      if (isLastPhase) {
+        endX = xAxis.right;
+      }
+      const color = colors[index % colors.length];
+      const topY = yAxis.top - headerHeight;
+
+      // Draw a vertical line at the end of the phase (unless it's the very end of the chart)
+      if (!isLastPhase) {
+        ctx.beginPath();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = color.border;
+        ctx.lineWidth = 1.5;
+        ctx.moveTo(endX, topY);
+        ctx.lineTo(endX, yAxis.bottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Draw a vertical line at the start of the phase if it's the first one
+      if (index === 0) {
+        ctx.beginPath();
+        ctx.strokeStyle = color.border;
+        ctx.lineWidth = 1.5;
+        ctx.moveTo(startX, topY);
+        ctx.lineTo(startX, yAxis.bottom);
+        ctx.stroke();
+      }
+
+      // Shading for the phase column
+      ctx.fillStyle = color.bg;
+      ctx.fillRect(startX, topY, endX - startX, yAxis.bottom - topY);
+
+      // Draw top header band border above yAxis.top
+      ctx.beginPath();
+      ctx.strokeStyle = color.border;
+      ctx.lineWidth = 1;
+      ctx.moveTo(startX, yAxis.top);
+      ctx.lineTo(endX, yAxis.top);
+      ctx.stroke();
+
+      // Draw labels inside the top header band
+      const midX = (startX + endX) / 2;
+      const width = endX - startX;
+
+      if (width > 50) {
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillStyle = color.text;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`PHASE ${index + 1}`, midX, topY + 4);
+
+        // Get accounts being depleted/withdrawn
+        const activeAccs = phase.withdrawals
+          .filter((w: any) => w.amount > 0.01)
+          .map((w: any) => {
+            let name = w.accountName;
+            if (name === 'MARG') name = 'Non-Reg';
+            return name;
+          });
+        const activeAccsStr = activeAccs.length > 0 ? activeAccs.join('/') : 'No W/d';
+
+        ctx.font = 'normal 9px sans-serif';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.fillText(activeAccsStr, midX, topY + 16);
+      }
+    });
+
+    ctx.restore();
+  }
+};
+
+Chart.register(zoomPlugin, legendMarginPlugin, hoverLinePlugin, phaseSectionsPlugin);
 
 // If you need to customize options based on parameters
 export function getChartOptions(
@@ -150,12 +270,13 @@ export function getChartOptions(
   onHoverYear?: (year: number) => void
 ): ChartOptions<'line'> {
   return {
+    events: ['mousemove', 'click', 'touchstart', 'touchmove'],
     clip: false,
     layout: {
       padding: {
         left: 10,
         right: 15,
-        top: 10,
+        top: 35,
         bottom: 0
       }
     },

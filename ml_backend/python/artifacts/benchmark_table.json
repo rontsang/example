@@ -1,0 +1,254 @@
+[
+  {
+    "scenario": "Balanced Ontario ($600k total, $55k spend, 6% mean, 12% vol)",
+    "stochastic_rl": {
+      "method": "rl_ppo_onnx_refined",
+      "recommended_year1_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "avg_lifespan": 19.141308640862903,
+      "p10_lifespan": 10.854524091048914,
+      "p50_lifespan": 15.957121735847807,
+      "p90_lifespan": 28.636532419228512,
+      "success_rate": 0.16,
+      "avg_lifetime_taxes": 166576.59909902452
+    },
+    "dynamic_mpc": {
+      "method": "dynamic_mpc",
+      "recommended_year1_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "avg_lifespan": 18.944838465818773,
+      "p10_lifespan": 10.875203987598997,
+      "p50_lifespan": 15.957121735847807,
+      "p90_lifespan": 28.636532419228512,
+      "success_rate": 0.16,
+      "avg_lifetime_taxes": 107328.59345731413
+    },
+    "deterministic": {
+      "method": "deterministic_grid",
+      "recommended_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "lifespan_years": 16.75085287894122,
+      "lifetime_taxes": 69383.68806430038
+    },
+    "backend": "python_fallback"
+  },
+  {
+    "scenario": "High RRSP BC ($700k total, $60k spend, 5.5% mean, 14% vol)",
+    "stochastic_rl": {
+      "method": "rl_ppo_onnx_refined",
+      "recommended_year1_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "avg_lifespan": 17.141164145375967,
+      "p10_lifespan": 9.903889860365425,
+      "p50_lifespan": 14.531561987056392,
+      "p90_lifespan": 25.814389281077474,
+      "success_rate": 0.12,
+      "avg_lifetime_taxes": 198021.3449789588
+    },
+    "dynamic_mpc": {
+      "method": "dynamic_mpc",
+      "recommended_year1_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "avg_lifespan": 17.111560350167945,
+      "p10_lifespan": 9.903889860365425,
+      "p50_lifespan": 14.532957391256517,
+      "p90_lifespan": 25.814389281077474,
+      "success_rate": 0.12,
+      "avg_lifetime_taxes": 136379.02908835578
+    },
+    "deterministic": {
+      "method": "deterministic_grid",
+      "recommended_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "lifespan_years": 15.527534332283988,
+      "lifetime_taxes": 115799.09602674437
+    },
+    "backend": "python_fallback"
+  },
+  {
+    "scenario": "Margin-Heavy, $0 Cap Gains ($630k total, $60k spend, Ontario)",
+    "stochastic_rl": {
+      "method": "rl_ppo_onnx_refined",
+      "recommended_year1_allocation": [
+        0.25,
+        0.25,
+        0.5
+      ],
+      "avg_lifespan": 20.044693297204653,
+      "p10_lifespan": 10.815718532244997,
+      "p50_lifespan": 16.245811885981077,
+      "p90_lifespan": 31.639288452484188,
+      "success_rate": 0.29,
+      "avg_lifetime_taxes": 181689.4356821376
+    },
+    "dynamic_mpc": {
+      "method": "dynamic_mpc",
+      "recommended_year1_allocation": [
+        0.25,
+        0.25,
+        0.5
+      ],
+      "avg_lifespan": 20.041065870636857,
+      "p10_lifespan": 10.815718532244997,
+      "p50_lifespan": 16.254968477120705,
+      "p90_lifespan": 31.639288452484188,
+      "success_rate": 0.29,
+      "avg_lifetime_taxes": 173668.73224115974
+    },
+    "deterministic": {
+      "method": "deterministic_grid",
+      "recommended_allocation": [
+        0.25,
+        0.25,
+        0.5
+      ],
+      "lifespan_years": 17.28211696929047,
+      "lifetime_taxes": 4138.95139827867
+    },
+    "backend": "python_fallback"
+  },
+  {
+    "scenario": "High External Income ($85k pension, $110k spend, Quebec)",
+    "stochastic_rl": {
+      "method": "rl_ppo_onnx_refined",
+      "recommended_year1_allocation": [
+        0.25,
+        0.5,
+        0.25
+      ],
+      "avg_lifespan": 17.147583933081027,
+      "p10_lifespan": 11.143598661891831,
+      "p50_lifespan": 15.403153932085946,
+      "p90_lifespan": 23.250404861693426,
+      "success_rate": 0.21,
+      "avg_lifetime_taxes": 675317.1020600254
+    },
+    "dynamic_mpc": {
+      "method": "dynamic_mpc",
+      "recommended_year1_allocation": [
+        0.25,
+        0.5,
+        0.25
+      ],
+      "avg_lifespan": 17.08167303661565,
+      "p10_lifespan": 11.182627705901124,
+      "p50_lifespan": 15.332169833761172,
+      "p90_lifespan": 23.251936423408125,
+      "success_rate": 0.21,
+      "avg_lifetime_taxes": 677052.5461242829
+    },
+    "deterministic": {
+      "method": "deterministic_grid",
+      "recommended_allocation": [
+        0.25,
+        0.5,
+        0.25
+      ],
+      "lifespan_years": 15.955934290814263,
+      "lifetime_taxes": 559170.9413939201
+    },
+    "backend": "python_fallback"
+  },
+  {
+    "scenario": "Small RRSP + Big TFSA ($400k TFSA, $60k RRSP, BC)",
+    "stochastic_rl": {
+      "method": "rl_ppo_onnx_refined",
+      "recommended_year1_allocation": [
+        0.75,
+        0.25,
+        0.0
+      ],
+      "avg_lifespan": 15.765128205602966,
+      "p10_lifespan": 10.019885477127488,
+      "p50_lifespan": 13.943551276473913,
+      "p90_lifespan": 21.67750434216853,
+      "success_rate": 0.15,
+      "avg_lifetime_taxes": 9929.216869050935
+    },
+    "dynamic_mpc": {
+      "method": "dynamic_mpc",
+      "recommended_year1_allocation": [
+        0.75,
+        0.25,
+        0.0
+      ],
+      "avg_lifespan": 15.757310002496661,
+      "p10_lifespan": 10.019885477127488,
+      "p50_lifespan": 13.943551276473913,
+      "p90_lifespan": 21.67750434216853,
+      "success_rate": 0.15,
+      "avg_lifetime_taxes": 3985.4449443279896
+    },
+    "deterministic": {
+      "method": "deterministic_grid",
+      "recommended_allocation": [
+        0.75,
+        0.25,
+        0.0
+      ],
+      "lifespan_years": 14.597914604644282,
+      "lifetime_taxes": 49.43610042336695
+    },
+    "backend": "python_fallback"
+  },
+  {
+    "scenario": "Non-Stochastic Sanity Check (0% vol, Ontario)",
+    "stochastic_rl": {
+      "method": "rl_ppo_onnx_refined",
+      "recommended_year1_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "avg_lifespan": 16.873416528533767,
+      "p10_lifespan": 16.873416528533767,
+      "p50_lifespan": 16.873416528533767,
+      "p90_lifespan": 16.873416528533767,
+      "success_rate": 0.0,
+      "avg_lifetime_taxes": 70955.40205604871
+    },
+    "dynamic_mpc": {
+      "method": "dynamic_mpc",
+      "recommended_year1_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "avg_lifespan": 16.854012254423736,
+      "p10_lifespan": 16.854012254423736,
+      "p50_lifespan": 16.854012254423736,
+      "p90_lifespan": 16.854012254423736,
+      "success_rate": 0.0,
+      "avg_lifetime_taxes": 72002.27825983983
+    },
+    "deterministic": {
+      "method": "deterministic_grid",
+      "recommended_allocation": [
+        0.25,
+        0.75,
+        0.0
+      ],
+      "lifespan_years": 16.75085287894122,
+      "lifetime_taxes": 69383.68806430038
+    },
+    "backend": "python_fallback"
+  }
+]

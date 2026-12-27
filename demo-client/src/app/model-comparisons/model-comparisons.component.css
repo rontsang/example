@@ -1,0 +1,351 @@
+.mc-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #e4e1db;
+  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  padding-bottom: 24px;
+}
+
+.mc-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mc-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+
+.mc-sub {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  color: #9a9790;
+  max-width: 720px;
+  line-height: 1.4;
+}
+
+.mc-run-btn {
+  background: #2563eb;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  color: #fff;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.mc-run-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.mc-run-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mc-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.mc-view-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #141310;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.mc-pill {
+  background: transparent;
+  border: none;
+  color: #a8a49c;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.mc-pill:hover {
+  color: #ffffff;
+}
+
+.mc-pill.active {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.mc-vol-section {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.mc-vol-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #60a5fa;
+  margin-bottom: 8px;
+}
+
+.mc-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mc-kpi {
+  background: linear-gradient(180deg, #1f1d1a 0%, #1a1916 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.mc-kpi-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8f8c85;
+}
+
+.mc-kpi-value {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 24px;
+  font-weight: 700;
+  color: #fff;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-kpi-value.accent {
+  color: #60a5fa;
+}
+
+.mc-kpi-value.pos,
+.pos {
+  color: #34d399;
+}
+
+.mc-kpi-value.neg,
+.neg {
+  color: #f87171;
+}
+
+.mc-kpi-note {
+  font-size: 12px;
+  color: #8f8c85;
+  margin-top: 4px;
+}
+
+.mc-loading {
+  background: #1d1b18;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 18px;
+  color: #c9c6bf;
+  font-size: 13px;
+}
+
+.mc-scenario-card {
+  background: linear-gradient(180deg, #1f1d1a 0%, #1a1916 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mc-scenario-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mc-scenario-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.mc-scenario-sub {
+  font-size: 12.5px;
+  color: #9a9790;
+  margin-top: 2px;
+}
+
+.mc-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mc-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.mc-badge.win {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+
+.mc-badge.warn {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #f87171;
+}
+
+.mc-badge.neutral {
+  background: rgba(96, 165, 250, 0.1);
+  border-color: rgba(96, 165, 250, 0.25);
+  color: #93c5fd;
+}
+
+.mc-meta-strip {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #9a9790;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.mc-meta-strip strong {
+  color: #e4e1db;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-table-wrap {
+  overflow-x: auto;
+}
+
+.mc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.mc-table th {
+  text-align: left;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8f8c85;
+  padding: 6px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+.mc-table th.num,
+.mc-table td.num {
+  text-align: right;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mc-table td {
+  padding: 6px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: #d4d1cb;
+}
+
+.mc-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.mc-table tbody tr.row-rl {
+  background: rgba(139, 92, 246, 0.11);
+}
+
+.row-rl .strat-name {
+  font-weight: 700;
+  color: #c4b5fd;
+}
+
+.mc-table tbody tr.row-mpc {
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.mc-table tbody tr.row-best td {
+  color: #fff;
+}
+
+.mc-table tbody tr.row-random {
+  color: #a3a09a;
+}
+
+.strat-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.strat-name {
+  font-weight: 500;
+}
+
+.row-mpc .strat-name {
+  font-weight: 700;
+  color: #93c5fd;
+}
+
+.best-chip {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.rand-chip {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #8f8c85;
+}
+
+@media (max-width: 900px) {
+  .mc-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -10,10 +10,10 @@ export class CurrencyFormatDirective implements AfterViewInit{
 
   @HostListener('input', ['$event.target.value'])
   onInput(value: string): void {
-    const numericValue = parseFloat(value.replace(/[^\d.-]/g, ''));
-    this.ngControl.control?.setValue(numericValue, { emitEvent: false });
-    const formattedValue = this.formatCurrency(numericValue);
-    this.el.nativeElement.value = formattedValue;
+    const sanitizedStr = value.replace(/[^\d.-]/g, '');
+    const numericValue = parseFloat(sanitizedStr);
+    this.ngControl.control?.setValue(isNaN(numericValue) ? 0 : numericValue);
+    this.el.nativeElement.value = sanitizedStr;
   }
 
   private parseValue(value: string): number {
@@ -40,25 +40,28 @@ export class CurrencyFormatDirective implements AfterViewInit{
 
   @HostListener('blur')
   onBlur(): void {
-    const value = this.ngControl.control?.value;
-    this.el.nativeElement.value = this.formatCurrency(value);
+    const numericValue = this.parseValue(this.el.nativeElement.value);
+    this.ngControl.control?.setValue(numericValue);
+    this.el.nativeElement.value = this.formatCurrency(numericValue);
   }
 
   @HostListener('focus')
   onFocus(): void {
-    const value = this.ngControl.control?.value;
-    this.el.nativeElement.value = value ? value.toString().replace(/[^0-9.-]/g, '') : '';
+    const numericValue = this.parseValue(this.el.nativeElement.value);
+    this.el.nativeElement.value = isNaN(numericValue) ? '' : numericValue.toString();
   }
 
   ngAfterViewInit(): void {
     this.ngControl.control?.valueChanges.subscribe(value => {
-      const numericValue = this.parseValue(value);
+      const numericValue = this.parseValue(value != null ? String(value) : '');
       const formattedValue = this.formatCurrency(numericValue);
-      this.el.nativeElement.value = formattedValue;
+      if (this.el.nativeElement.value !== formattedValue && document.activeElement !== this.el.nativeElement) {
+        this.el.nativeElement.value = formattedValue;
+      }
     });
     const initialValue = this.ngControl.control?.value;
     if (initialValue != null) {
-      this.el.nativeElement.value = this.formatCurrency(initialValue);
+      this.el.nativeElement.value = this.formatCurrency(this.parseValue(String(initialValue)));
     }
   }
 }

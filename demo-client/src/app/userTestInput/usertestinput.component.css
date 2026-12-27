@@ -93,14 +93,91 @@ form button {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-form button:hover {
+form button:hover:not(:disabled) {
   background: #548420;
   box-shadow: none;
   transform: none;
 }
 
-form button:active {
+form button:active:not(:disabled) {
   background: #367a39;
   transform: none;
 }
 
+form button:disabled {
+  background: #2b3026;
+  color: #666e60;
+  cursor: not-allowed;
+}
+
+/* Percentage input layouts */
+.percent-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.percent-slider {
+  flex: 1;
+  height: 6px;
+  background: #363532;
+  border-radius: 4px;
+  outline: none;
+  cursor: pointer;
+  accent-color: #629924;
+}
+
+.percent-textbox-wrap {
+  display: flex;
+  align-items: center;
+  position: relative;
+  width: 80px;
+}
+
+.percent-number {
+  width: 100%;
+  height: 36px;
+  padding: 6px 20px 6px 10px;
+  box-sizing: border-box;
+  border: 1px solid #363532;
+  border-radius: 8px;
+  background-color: #1e1c18;
+  color: #fff;
+  font-size: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  outline: none;
+  transition: border-color 0.15s ease;
+  text-align: right;
+  -moz-appearance: textfield;
+}
+
+.percent-number::-webkit-outer-spin-button,
+.percent-number::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.percent-number:focus {
+  border-color: #629924;
+}
+
+.pct-suffix {
+  position: absolute;
+  right: 10px;
+  color: #bababa;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.total-pct-indicator {
+  font-size: 13px;
+  font-weight: 700;
+  color: #629924;
+  margin-top: 8px;
+  text-align: right;
+}
+
+.total-pct-indicator.invalid {
+  color: #d9534f;
+}

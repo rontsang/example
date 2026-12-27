@@ -138,19 +138,71 @@
 }
 
 .balance-badge.tfsa {
-  background: rgba(52, 152, 219, 0.1);
-  color: #3498db;
-  border: 1px solid rgba(52, 152, 219, 0.2);
+  background: rgba(255, 99, 132, 0.1);
+  color: #ff6384;
+  border: 1px solid rgba(255, 99, 132, 0.2);
 }
 
 .balance-badge.rrsp {
-  background: rgba(155, 89, 182, 0.1);
-  color: #9b59b6;
-  border: 1px solid rgba(155, 89, 182, 0.2);
+  background: rgba(54, 162, 235, 0.1);
+  color: #36a2eb;
+  border: 1px solid rgba(54, 162, 235, 0.2);
 }
 
 .balance-badge.marg {
-  background: rgba(241, 196, 15, 0.1);
-  color: #f1c40f;
-  border: 1px solid rgba(241, 196, 15, 0.2);
+  background: rgba(255, 206, 86, 0.1);
+  color: #ffce56;
+  border: 1px solid rgba(255, 206, 86, 0.2);
+}
+
+/* Completed phase styling */
+.phase-summary-completed {
+  background: #262421;
+  border: 1px solid #363532;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.allocation-summary {
+  display: flex;
+  gap: 8px;
+}
+
+.alloc-badge {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: bold;
+  font-family: 'Roboto Mono', monospace;
+}
+
+.alloc-badge.tfsa {
+  background: rgba(255, 99, 132, 0.1);
+  color: #ff6384;
+  border: 1px solid rgba(255, 99, 132, 0.2);
+}
+
+.alloc-badge.rrsp {
+  background: rgba(54, 162, 235, 0.1);
+  color: #36a2eb;
+  border: 1px solid rgba(54, 162, 235, 0.2);
+}
+
+.alloc-badge.marg {
+  background: rgba(255, 206, 86, 0.1);
+  color: #ffce56;
+  border: 1px solid rgba(255, 206, 86, 0.2);
+}
+
+.phase-duration {
+  font-size: 13px;
+  color: #bababa;
+}
+
+.phase-duration strong {
+  color: #ffffff;
 }

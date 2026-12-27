@@ -1,7 +1,8 @@
 :host {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: auto;
+  max-height: 100%;
   width: 100%;
 }
 
@@ -9,8 +10,8 @@
 .chart-container {
   position: relative;
   width: 100%;
-  flex: 1;
-  min-height: 80px;
+  height: 320px;
+  min-height: 320px;
 }
 
 .nav-container {
@@ -288,6 +289,19 @@
   gap: 12px;
 }
 
+.graph-view-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.graph-view-wrapper.fade-in-active {
+  animation: fadeIn 0.2s ease-out;
+}
+
 .chart-overlay {
   position: absolute;
   top: 0;
@@ -340,11 +354,8 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  min-height: 350px;
+  min-height: 100%;
   text-align: center;
-  background: #1e1c18;
-  border: 1px solid #363532;
-  border-radius: 12px;
   padding: 24px;
   box-sizing: border-box;
 }
@@ -531,10 +542,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px 6px;
-  background: #262421;
-  border: 1px solid #363532;
-  border-radius: 8px;
-  padding: 8px 12px;
+  padding: 8px 0;
   margin-top: 4px;
 }
 
@@ -543,9 +551,6 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  background: #1e1c18;
-  border: 1px solid #302e2c;
-  border-radius: 6px;
   padding: 6px 8px;
   min-width: 0;
   flex: 1;
@@ -554,7 +559,8 @@
 }
 
 .calc-item.highlight {
-  border-color: #3498db;
+  border: 1px solid #3498db;
+  border-radius: 6px;
   background: rgba(52, 152, 219, 0.05);
 }
 
@@ -600,7 +606,14 @@
 
 /* Height-based compaction for smaller desktop heights (like iPad landscape) */
 @media (max-height: 850px) {
+  .chart-container {
+    height: 220px;
+    min-height: 220px;
+  }
   .results-wrapper {
+    gap: 8px;
+  }
+  .graph-view-wrapper {
     gap: 8px;
   }
   .nav-container {
@@ -918,5 +931,29 @@
   line-height: 1.4;
 }
 
+.out-of-money-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 42px 24px;
+  text-align: center;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 180px;
+  background: rgba(230, 126, 34, 0.03);
+  border: 1px dashed rgba(230, 126, 34, 0.15);
+  border-radius: 8px;
+  margin-top: 4px;
+}
 
-
+.out-of-money-text {
+  font-size: 26px;
+  font-weight: 800;
+  color: #e67e22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  animation: fadeIn 0.3s ease-out;
+}

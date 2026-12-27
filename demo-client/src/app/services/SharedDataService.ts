@@ -45,4 +45,12 @@ export class SharedDataService {
     this.chartDataSubject2.next(data);
     this.chartStage.next(stage);
   }
+
+  // Volatility Sim State
+  private volatilitySimState = new BehaviorSubject<any>(null);
+  volatilitySimState$ = this.volatilitySimState.asObservable();
+
+  updateVolatilitySimState(state: any) {
+    this.volatilitySimState.next(state);
+  }
 }

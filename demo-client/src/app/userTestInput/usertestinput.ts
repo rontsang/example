@@ -1,9 +1,8 @@
-import {Component, ElementRef, EventEmitter, Input, Output, ViewChild} from '@angular/core';
+import {Component, EventEmitter, Input, Output} from '@angular/core';
 import { ReactiveFormsModule, FormGroup, FormControl, FormsModule } from '@angular/forms';
 import { DataService } from './../data.service';
 import {HttpClient} from "@angular/common/http";
 import {SharedDataService} from "../services/SharedDataService";
-import { CurrencyFormatDirective } from './currency-format.directive';
 import {SharedService} from "../services/SharedService";
 import {Subscription} from "rxjs";
 import {ChartData} from "chart.js";
@@ -15,29 +14,18 @@ import { LocalOptimizerService } from '../services/local-optimizer.service';
   templateUrl: './usertestinput.component.html',
   styleUrls: ['./usertestinput.component.css'],
   standalone: true,
-  imports: [CommonModule,ReactiveFormsModule, FormsModule]
+  imports: [CommonModule, ReactiveFormsModule, FormsModule]
 })
 
 export class Usertestinput {
-  endStateForm = new FormGroup({
-    // linkedValue: new FormControl(),
-    tfsaWithdraw: new FormControl({value: 40000, disabled: false}),
-    rrspWithdraw: new FormControl(40000),
-    margWithdraw: new FormControl(40000),
-    tfsaAmount: new FormControl(),
-    rrspAmount: new FormControl(),
-    income: new FormControl(),
-    margAmountPrincipal: new FormControl(),
-    margAmountCapitalGain: new FormControl(),
-    interestRate: new FormControl(),
-    province: new FormControl()
-  });
-
   userForm = new FormGroup({
-    // linkedValue: new FormControl(),
-    tfsaWithdraw: new FormControl({value: 40000, disabled: false}),
-    rrspWithdraw: new FormControl(40000),
-    margWithdraw: new FormControl(40000),
+    tfsaWithdraw: new FormControl(0),
+    rrspWithdraw: new FormControl(0),
+    margWithdraw: new FormControl(0),
+    tfsaPercent: new FormControl(0),
+    rrspPercent: new FormControl(0),
+    margPercent: new FormControl(0),
+    usePercentages: new FormControl(true),
     tfsaAmount: new FormControl(),
     rrspAmount: new FormControl(),
     income: new FormControl(),
@@ -47,7 +35,7 @@ export class Usertestinput {
     province: new FormControl(),
     startingYear: new FormControl()
   });
-  sliderValue = 50; // Default value
+
   subscription?: Subscription;
   data: ChartData[] = [];
 
@@ -57,9 +45,8 @@ export class Usertestinput {
 
   stage = 1;
 
-  @Input() startState!: State; // Use the 'State' interface as the type
+  @Input() startState!: State;
   @Output() notifyParent: EventEmitter<any> = new EventEmitter();
-
 
   ngOnInit(): void {
     this.stageOneLogic();
@@ -76,7 +63,8 @@ export class Usertestinput {
         margAmountPrincipal: this.startState.margAmountPrincipal,
         margAmountCapitalGain: this.startState.margAmountCapitalGain,
         interestRate: this.startState.interestRate,
-        province: this.startState.province
+        province: this.startState.province,
+        startingYear: this.startState.startingYear
       });
       this.data = data as any; // Data received from sibling1
       console.log("User test data received 2: ", this.data);
@@ -90,61 +78,129 @@ export class Usertestinput {
     const tfsaWithdraw = this.userForm.get('tfsaWithdraw');
     const rrspWithdraw = this.userForm.get('rrspWithdraw');
     const margWithdraw = this.userForm.get('margWithdraw');
+    const tfsaPercent = this.userForm.get('tfsaPercent');
+    const rrspPercent = this.userForm.get('rrspPercent');
+    const margPercent = this.userForm.get('margPercent');
 
     if (this.startState.tfsaAmount != null && this.startState.tfsaAmount < 100) {
       this.isInputTFSADisabled = true;
       tfsaWithdraw?.disable();
       tfsaWithdraw?.setValue(0);
+      tfsaPercent?.disable();
+      tfsaPercent?.setValue(0);
     } else {
       this.isInputTFSADisabled = false;
       tfsaWithdraw?.enable();
+      tfsaPercent?.enable();
     }
     if (this.startState.rrspAmount != null && this.startState.rrspAmount < 100) {
       this.isInputRRSPDisabled = true;
       rrspWithdraw?.disable();
       rrspWithdraw?.setValue(0);
+      rrspPercent?.disable();
+      rrspPercent?.setValue(0);
     } else {
       this.isInputRRSPDisabled = false;
       rrspWithdraw?.enable();
+      rrspPercent?.enable();
     }
+    const margVal = (this.startState.margAmountPrincipal || 0) + (this.startState.margAmountCapitalGain || 0);
     if (this.startState.margAmountPrincipal != null && this.startState.margAmountCapitalGain != null
-      && this.startState.margAmountPrincipal < 100 && this.startState.margAmountCapitalGain < 100) {
+      && margVal < 100) {
       this.isInputMARGDisabled = true;
       margWithdraw?.disable();
       margWithdraw?.setValue(0);
+      margPercent?.disable();
+      margPercent?.setValue(0);
     } else {
       this.isInputMARGDisabled = false;
       margWithdraw?.enable();
+      margPercent?.enable();
+    }
+
+    // Initialize percentages equally summing to 100
+    const active = [];
+    if (!this.isInputTFSADisabled) active.push('tfsaPercent');
+    if (!this.isInputRRSPDisabled) active.push('rrspPercent');
+    if (!this.isInputMARGDisabled) active.push('margPercent');
+
+    if (active.length === 3) {
+      this.userForm.get('tfsaPercent')?.setValue(34, { emitEvent: false });
+      this.userForm.get('rrspPercent')?.setValue(33, { emitEvent: false });
+      this.userForm.get('margPercent')?.setValue(33, { emitEvent: false });
+    } else if (active.length === 2) {
+      this.userForm.get(active[0])?.setValue(50, { emitEvent: false });
+      this.userForm.get(active[1])?.setValue(50, { emitEvent: false });
+    } else if (active.length === 1) {
+      this.userForm.get(active[0])?.setValue(100, { emitEvent: false });
     }
   }
 
-  @ViewChild('currencyInput') textInput!: ElementRef;
-
-  private formatCurrency(value: number): string {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
-    }).format(value);
+  get totalPct(): number {
+    const tfsaVal = this.isInputTFSADisabled ? 0 : Number(this.userForm.get('tfsaPercent')?.value || 0);
+    const rrspVal = this.isInputRRSPDisabled ? 0 : Number(this.userForm.get('rrspPercent')?.value || 0);
+    const margVal = this.isInputMARGDisabled ? 0 : Number(this.userForm.get('margPercent')?.value || 0);
+    return Math.round(tfsaVal + rrspVal + margVal);
   }
 
-  onSliderChange(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const numericValue = Number(input.value);
-    this.userForm.get('tfsaAmount')?.setValue(numericValue);
-    this.formatTextInput(numericValue);
+  get activeAccountCount(): number {
+    let count = 0;
+    if (!this.isInputTFSADisabled) count++;
+    if (!this.isInputRRSPDisabled) count++;
+    if (!this.isInputMARGDisabled) count++;
+    return count;
   }
 
-  private formatTextInput(value: number): void {
-    if (this.textInput) {
-      this.textInput.nativeElement.value = this.formatCurrency(value);
+  adjustPercentages(changedField: string, newValue: number) {
+    newValue = Math.max(0, Math.min(100, Math.round(newValue)));
+
+    const active: string[] = [];
+    if (!this.isInputTFSADisabled) active.push('tfsaPercent');
+    if (!this.isInputRRSPDisabled) active.push('rrspPercent');
+    if (!this.isInputMARGDisabled) active.push('margPercent');
+
+    if (active.length <= 1) {
+      if (active.length === 1) {
+        this.userForm.get(active[0])?.setValue(100, { emitEvent: false });
+      }
+      return;
+    }
+
+    this.userForm.get(changedField)?.setValue(newValue, { emitEvent: false });
+
+    const targetOtherSum = 100 - newValue;
+    const otherFields = active.filter(f => f !== changedField);
+
+    if (otherFields.length === 1) {
+      this.userForm.get(otherFields[0])?.setValue(targetOtherSum, { emitEvent: false });
+    } else if (otherFields.length === 2) {
+      const val1 = Number(this.userForm.get(otherFields[0])?.value || 0);
+      const val2 = Number(this.userForm.get(otherFields[1])?.value || 0);
+      const sum = val1 + val2;
+
+      if (sum === 0) {
+        const half = Math.floor(targetOtherSum / 2);
+        this.userForm.get(otherFields[0])?.setValue(half, { emitEvent: false });
+        this.userForm.get(otherFields[1])?.setValue(targetOtherSum - half, { emitEvent: false });
+      } else {
+        const share1 = Math.round((val1 / sum) * targetOtherSum);
+        const share2 = targetOtherSum - share1;
+        this.userForm.get(otherFields[0])?.setValue(share1, { emitEvent: false });
+        this.userForm.get(otherFields[1])?.setValue(share2, { emitEvent: false });
+      }
     }
   }
 
-  onTextChange(event: Event) {
+  onPercentSliderChange(field: string, event: Event) {
     const input = event.target as HTMLInputElement;
-    this.sliderValue = Number(input.value);
+    const val = Number(input.value) || 0;
+    this.adjustPercentages(field, val);
+  }
+
+  onPercentTextChange(field: string, event: Event) {
+    const input = event.target as HTMLInputElement;
+    const val = Number(input.value) || 0;
+    this.adjustPercentages(field, val);
   }
 
   constructor(
@@ -153,15 +209,7 @@ export class Usertestinput {
     private sharedDataService: SharedDataService,
     private sharedService: SharedService,
     private localOptimizer: LocalOptimizerService
-  ) {
-    this.userForm.valueChanges.subscribe(() => {
-    // Notify that the chart needs to be updated (greyed out) on user input change
-    this.sharedService.notifyChartIsObsolete(true); //change the chart that blanks
-    console.log("User input changed user test side");
-    const formData = this.userForm.value;
-    // this.sharedDataService.updateInputData(formData); // Change this for new chart
-  });}
-
+  ) {}
 
   isSubmitted = false;
   endingState: State = {
@@ -175,98 +223,46 @@ export class Usertestinput {
     startingYear: 0
   };
 
-  onSubmit(){
+  onSubmit() {
     this.sendForm();
     this.sharedService.notifyCalculateTriggered();
-  }
-
-  sendStageToParent(stage: number) {
-    this.notifyParent.emit(stage);
   }
 
   sendEndStateToParent(endingState: State) {
     this.notifyParent.emit(endingState);
   }
 
-  roundToNearestHundred(value: number): number {
-    return Math.round(value / 100) * 100;
-  }
-
   sendForm() {
     this.isSubmitted = true;
-    // this.sharedService.notifyChartUpdateNeeded(false);
     console.log('submitted!');
     console.log(this.userForm.value);
 
+    // Save percentages on startState so the parent can display them for this completed phase
+    const tfsaPct = this.isInputTFSADisabled ? 0 : Number(this.userForm.get('tfsaPercent')?.value || 0);
+    const rrspPct = this.isInputRRSPDisabled ? 0 : Number(this.userForm.get('rrspPercent')?.value || 0);
+    const margPct = this.isInputMARGDisabled ? 0 : Number(this.userForm.get('margPercent')?.value || 0);
+
+    this.startState.tfsaPercent = tfsaPct;
+    this.startState.rrspPercent = rrspPct;
+    this.startState.margPercent = margPct;
+
+    const initialInput = this.data as any;
+
     const payload = {
-      ...this.userForm.value,
+      ...this.userForm.getRawValue(),
+      amountPerYear: initialInput ? initialInput.amountPerYear : 0,
+      dividendYield: initialInput ? initialInput.dividendYield : 0,
+      inflationRate: initialInput ? initialInput.inflationRate : 0,
       interestRate: Number(this.userForm.get('interestRate')?.value) / 100
     };
 
-    /* Commented out HTTP request to backend to offload calculations to local frontend optimizer
-    this.http.post<any[]>('http://localhost:8081/user-test', payload).subscribe(data => {
-      console.log("returned data: ")
-      console.log(data)
-      this.sharedDataService.updateChartData2(data, this.stage);
-      // update stage
-      this.stage++;
-      console.log("Stage is" + this.stage);
-      // this.sendStageToParent(this.stage);
-
-      // update end state form
-      // need information from the previous user input
-      // get last data object from the array
-      const endState = data[data.length - 1];
-      console.log("End state: ", endState);
-
-      this.endingState = {
-        tfsaAmount: 0,
-        rrspAmount: 0,
-        margAmountPrincipal: 0,
-        margAmountCapitalGain: 0,
-        income: endState.accountState.income,
-        interestRate: endState.accountState.interestRate * 100,
-        province: endState.accountState.province,
-        startingYear: endState.year
-      };
-      endState.accountState.accounts.forEach((account: Account) => {
-        // Using switch-case to match the account name and assign values accordingly
-        switch (account.accountName) {
-          case "TFSA":
-            this.endingState.tfsaAmount = account.principalAmount;
-            break;
-          case "RRSP":
-            this.endingState.rrspAmount = account.principalAmount;
-            break;
-          case "MARG":
-            this.endingState.margAmountPrincipal = account.totalValue ?? (account.principalAmount + (account.capitalGainAmount ?? 0));
-            // Assuming capitalGainAmount is optional, use nullish coalescing operator to default to 0
-            this.endingState.margAmountCapitalGain = account.capitalGainAmount ?? 0;
-            break;
-          // Add cases for other account types as necessary
-          default:
-            // Handle unknown account names or log a warning
-            console.warn(`Unknown account name: ${account.accountName}`);
-        }
-      });
-      this.sendEndStateToParent(this.endingState);
-    });
-    */
-
-    // Compute locally using the ported optimizer service
     const data = this.localOptimizer.computeBurndownSimulation(payload);
     if (data) {
       console.log("returned data: ");
       console.log(data);
       this.sharedDataService.updateChartData2(data, this.stage);
-      // update stage
       this.stage++;
-      console.log("Stage is" + this.stage);
-      // this.sendStageToParent(this.stage);
 
-      // update end state form
-      // need information from the previous user input
-      // get last data object from the array
       const endState = data[data.length - 1];
       console.log("End state: ", endState);
 
@@ -280,8 +276,8 @@ export class Usertestinput {
         province: endState.accountState.province,
         startingYear: endState.year
       };
+
       endState.accountState.accounts.forEach((account: Account) => {
-        // Using switch-case to match the account name and assign values accordingly
         switch (account.accountName) {
           case "TFSA":
             this.endingState.tfsaAmount = account.principalAmount;
@@ -291,13 +287,8 @@ export class Usertestinput {
             break;
           case "MARG":
             this.endingState.margAmountPrincipal = account.totalValue ?? (account.principalAmount + (account.capitalGainAmount ?? 0));
-            // Assuming capitalGainAmount is optional, use nullish coalescing operator to default to 0
             this.endingState.margAmountCapitalGain = account.capitalGainAmount ?? 0;
             break;
-          // Add cases for other account types as necessary
-          default:
-            // Handle unknown account names or log a warning
-            console.warn(`Unknown account name: ${account.accountName}`);
         }
       });
       this.sendEndStateToParent(this.endingState);
@@ -306,17 +297,6 @@ export class Usertestinput {
       this.sharedDataService.updateChartData2(null as any, this.stage);
     }
   }
-
-}
-
-interface InputData {
-  tfsaAmount?: number;
-  rrspAmount?: number;
-  income?: number;
-  margAmountPrincipal?: number;
-  margAmountCapitalGain?: number;
-  interestRate?: number;
-  province?: string;
 }
 
 interface State {
@@ -329,6 +309,9 @@ interface State {
   province?: string | null;
   startingYear?: number;
   endingYear?: number;
+  tfsaPercent?: number;
+  rrspPercent?: number;
+  margPercent?: number;
 }
 
 interface Account {

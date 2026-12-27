@@ -1,32 +1,56 @@
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400&display=swap" rel="stylesheet">
 
+<ng-container *ngIf="currentView !== 'model-comparisons'">
+<h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 700; color: #ffffff; letter-spacing: 0.04em; text-transform: uppercase;">Retirement Strategy Optimizer</h2>
+
 <div class="nav-container">
   <div class="nav-group">
     <span class="group-label">Optimizer</span>
     <div class="view-toggle">
-      <button (click)="setView('graph')" [class.active]="currentView === 'graph'">Graph</button>
-      <button *ngIf="false" (click)="setView('table')" [class.active]="currentView === 'table'">Table</button>
-      <button (click)="setView('monte-carlo')" [class.active]="currentView === 'monte-carlo'">Monte Carlo</button>
+      <button (click)="setOptimizerMode('stochastic')" [class.active]="optimizerMode === 'stochastic' && currentView === 'rl-optimizer' && rlSection === 'summary'">Stochastic</button>
+      <button (click)="setOptimizerMode('deterministic')" [class.active]="optimizerMode === 'deterministic' && currentView === 'graph'">Deterministic</button>
+      <button (click)="setView('test')" [class.active]="currentView === 'test'">Self</button>
     </div>
   </div>
   <div class="nav-group">
-    <span class="group-label">Self Strat</span>
+    <span class="group-label">Projections</span>
     <div class="view-toggle">
-      <button (click)="setView('test')" [class.active]="currentView === 'test'">Test</button>
+      <button *ngIf="optimizerMode === 'deterministic' || currentView === 'test'" (click)="openResultView('volatility')" [class.active]="currentView === 'volatility-sim'">Volatility</button>
+      <button *ngIf="optimizerMode === 'deterministic' || currentView === 'test'" (click)="openResultView('monte-carlo')" [class.active]="currentView === 'monte-carlo'">Monte Carlo</button>
+      <button *ngIf="optimizerMode === 'stochastic' && currentView !== 'test'" (click)="openResultView('goal')" [class.active]="currentView === 'rl-optimizer' && rlSection === 'goal'">Goal &amp; Safety</button>
     </div>
   </div>
-
 </div>
+</ng-container>
 
 <div class="results-wrapper">
 
-  <div class="chart-container" [style.display]="currentView === 'graph' ? 'block' : 'none'">
+  <app-model-comparisons *ngIf="currentView === 'model-comparisons'"></app-model-comparisons>
+
+  <div class="graph-view-wrapper" [style.display]="currentView === 'graph' ? 'flex' : 'none'" [class.fade-in-active]="currentView === 'graph'">
+    <div class="chart-container">
     <canvas id="MyChart" [style.display]="tooHighIncome ? 'none' : 'block'">{{ chart }}</canvas>
-    <div class="rich-warning-container" *ngIf="tooHighIncome">
-      <div class="rich-emoji">💰</div>
-      <p class="rich-text">
-        You're rich and based on inputs you never run out of money, try increasing annual spend amount to test this optimizer.
+    <div class="rich-warning-container" *ngIf="tooHighIncome" style="gap: 14px;">
+      <div class="rich-emoji">🛡️</div>
+      <p class="rich-text" style="margin-bottom: 4px;">
+        <strong>Your money doesn't run out under deterministic returns.</strong><br>
+        Switch to <strong>Stochastic</strong> optimization to stress-test safety against crashes or maximize what you pass on to people &amp; charity.
       </p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
+        <button type="button" (click)="openResultView('goal')" style="background:#2563eb; border:1px solid #3b82f6; color:#fff; border-radius:8px; padding:10px 18px; font-size:13px; font-weight:600; cursor:pointer;">
+          Optimize for Safety (Goal &amp; P10)
+        </button>
+        <button type="button" (click)="showInlineLegacySlider = true; openResultView('legacy')" style="background:#059669; border:1px solid #10b981; color:#fff; border-radius:8px; padding:10px 18px; font-size:13px; font-weight:600; cursor:pointer;">
+          Optimize Legacy &amp; Giving
+        </button>
+      </div>
+      <div *ngIf="showInlineLegacySlider" style="margin-top: 8px; width: 100%; max-width: 380px; background: #1e1c18; border: 1px solid #363532; border-radius: 10px; padding: 12px 14px;">
+        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:6px;">
+          <span style="color:#60a5fa; font-weight:600;">People: {{ 100 - inlineCharityRatioPct }}%</span>
+          <span style="color:#34d399; font-weight:600;">Charity: {{ inlineCharityRatioPct }}%</span>
+        </div>
+        <input type="range" min="0" max="100" step="5" [value]="inlineCharityRatioPct" (input)="onInlineLegacySliderChange($any($event.target).value)" style="width:100%; accent-color:#10b981; cursor:pointer;">
+      </div>
     </div>
   </div>
 
@@ -34,7 +58,9 @@
     <div class="details-header">
       <div class="details-title-nav">
         <div class="details-title-group" style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;">
-          <h4 class="details-title">Withdrawal Strategy: Year {{ details.year | number:'1.0-0' }}</h4>
+          <h4 class="details-title">
+            Withdrawal Strategy: {{ details.displayTitle }}
+          </h4>
           <span class="details-subtitle">Hover graph or use arrows (&larr; / &rarr; or &lt; / &gt;) to change years</span>
         </div>
         <div class="header-nav-buttons">
@@ -48,7 +74,7 @@
       </div>
     </div>
     
-    <div class="details-grid">
+    <div class="details-grid" *ngIf="!details.isOutOfMoney">
       <!-- Balances Column -->
       <div class="details-col">
         <span class="col-title">Balances (Start &rarr; End of Year)</span>
@@ -102,6 +128,10 @@
           <span>Total Income:</span>
           <strong class="money">{{ details.effectiveIncome | currency:'USD':'symbol-narrow':'1.0-0' }}</strong>
         </div>
+        <div class="details-row">
+          <span>Dividends Paid:</span>
+          <strong class="money">{{ details.calculation.dividendActual | currency:'USD':'symbol-narrow':'1.0-0' }}</strong>
+        </div>
         <div class="details-row text-blue">
           <span>Taxable Income:</span>
           <strong class="money">{{ details.calculation.totalTaxable | currency:'USD':'symbol-narrow':'1.0-0' }}</strong>
@@ -118,7 +148,7 @@
     </div>
 
     <!-- Calculation Explanation Section -->
-    <div class="details-calc">
+    <div class="details-calc" *ngIf="!details.isOutOfMoney">
       <span class="col-title">Taxable Income Calculation</span>
       <div class="calc-formula">
         <div class="calc-item">
@@ -132,11 +162,13 @@
             <strong class="money">{{ details.calculation.rrspTaxable | currency:'USD':'symbol-narrow':'1.0-0' }}</strong>
           </div>
         </ng-container>
-        <span class="calc-plus">+</span>
-        <div class="calc-item" title="({{ details.calculation.margWithdrawn | currency:'USD':'symbol-narrow':'1.0-0' }} w/d, {{ details.calculation.capGainsPct | number:'1.0-1' }}% gain, 50% taxable)">
-          <span class="calc-label">Capital Gain <span class="info-icon" style="font-size: 8px; width: 11px; height: 11px; margin-left: 2px; line-height: 1;">ⓘ</span></span>
-          <strong class="money">{{ details.calculation.margTaxable | currency:'USD':'symbol-narrow':'1.0-0' }}</strong>
-        </div>
+        <ng-container *ngIf="details.calculation.margTaxable > 0">
+          <span class="calc-plus">+</span>
+          <div class="calc-item" title="({{ details.calculation.margWithdrawn | currency:'USD':'symbol-narrow':'1.0-0' }} w/d, {{ details.calculation.capGainsPct | number:'1.0-1' }}% gain, 50% taxable)">
+            <span class="calc-label">Capital Gain <span class="info-icon" style="font-size: 8px; width: 11px; height: 11px; margin-left: 2px; line-height: 1;">ⓘ</span></span>
+            <strong class="money">{{ details.calculation.margTaxable | currency:'USD':'symbol-narrow':'1.0-0' }}</strong>
+          </div>
+        </ng-container>
         <ng-container *ngIf="details.calculation.dividendActual > 0">
           <span class="calc-plus">+</span>
           <div class="calc-item" title="({{ details.calculation.dividendActual | currency:'USD':'symbol-narrow':'1.0-0' }} actual, 38% gross-up) - Dividend Tax Credit: Canadian eligible dividends are grossed up by 38% (taxed at regular rates) but receive a Federal & Provincial Dividend Tax Credit (15.02% Fed + {{ details.provincialDividendCreditPct | number:'1.2-2' }}% {{ details.provinceName }}) directly reducing taxes owed, offering a lower net tax rate.">
@@ -151,21 +183,35 @@
         </div>
       </div>
     </div>
+
+    <!-- Out of Money Big Text Box -->
+    <div class="out-of-money-box" *ngIf="details.isOutOfMoney">
+      <div class="out-of-money-text">{{ details.displayTitle }}</div>
+    </div>
     
   </div>
+  </div>
 
-  <div *ngIf="currentView === 'monte-carlo' && tooHighIncome === false" class="results-container">
+  <div *ngIf="currentView === 'volatility-sim'" class="results-container">
     <app-bar-chart></app-bar-chart>
   </div>
 
-  <div *ngIf="currentView === 'test' && tooHighIncome === false" class="results-container">
+  <div *ngIf="currentView === 'monte-carlo'" class="results-container">
+    <app-random-strats></app-random-strats>
+  </div>
+
+  <div *ngIf="currentView === 'rl-optimizer'" class="results-container">
+    <app-rl-optimizer [requestedSection]="rlSection"></app-rl-optimizer>
+  </div>
+
+  <div *ngIf="currentView === 'test'" class="results-container">
     <app-chart-self-test></app-chart-self-test>
   </div>
 
 
 
   <div *ngIf="currentView === 'table' && tooHighIncome === false" class="results-container">
-    <p class="results-title">Optimized Withdrawal Strategy &bull; Years to Depletion: <span class="depletion-highlight">{{ summaries[summaries.length - 1].endYear | number: '1.1-1' }}</span></p>
+    <p class="results-title">Optimized Withdrawal Strategy &bull; Portfolio Lasts: <span class="depletion-highlight">{{ formatYearDecToMonths(summaries[summaries.length - 1].endYear) }}</span></p>
 
     <div class="table-wrapper">
       <table class="burndown-table">
@@ -202,7 +248,7 @@
   </div>
 
   <!-- Global Calculating Overlay -->
-  <div class="chart-overlay" *ngIf="isObsolete">
+  <div class="chart-overlay" *ngIf="isObsolete && (currentView === 'graph' || currentView === 'table')">
     <div class="spinner"></div>
     <span>Calculating optimal strategy...</span>
   </div>

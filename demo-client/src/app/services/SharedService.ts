@@ -11,6 +11,15 @@ export class SharedService {
   private currentViewSource = new BehaviorSubject<string>(this.getInitialView());
   currentView$ = this.currentViewSource.asObservable();
 
+  private hasSurplusSource = new BehaviorSubject<boolean>(false);
+  hasSurplus$ = this.hasSurplusSource.asObservable();
+
+  setHasSurplus(value: boolean) {
+    if (this.hasSurplusSource.value !== value) {
+      this.hasSurplusSource.next(value);
+    }
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('popstate', () => {
@@ -26,11 +35,14 @@ export class SharedService {
     if (typeof window !== 'undefined' && window.location) {
       const path = window.location.pathname;
       if (path === '/monte-carlo') return 'monte-carlo';
+      if (path === '/volatility-sim') return 'volatility-sim';
+      if (path === '/rl-optimizer') return 'rl-optimizer';
+      if (path === '/model-comparisons') return 'model-comparisons';
       if (path === '/table') return 'table';
       if (path === '/test') return 'test';
       if (path === '/graph') return 'graph';
     }
-    return 'graph';
+    return 'rl-optimizer';
   }
 
   setCurrentView(view: string) {

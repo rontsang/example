@@ -101,6 +101,7 @@ export class BarChartComponent implements OnInit {
 
   chart: any = null;
   distChart: any = null;
+  tooHighIncome = false;
 
   // Custom asset mix properties
   isAssetMixExpanded = false;
@@ -177,6 +178,13 @@ export class BarChartComponent implements OnInit {
   onVarianceSliderChange() {
     this.updateCalculatorBounds();
     this.createOrUpdateDistChart();
+    if (this.showResults) {
+      // Clear the timeout to debounce rapid slider movements
+      if ((this as any)._sliderTimeout) clearTimeout((this as any)._sliderTimeout);
+      (this as any)._sliderTimeout = setTimeout(() => {
+        this.runSimulation();
+      }, 300);
+    }
   }
 
   setVarianceProfile(value: number) {
@@ -379,7 +387,14 @@ export class BarChartComponent implements OnInit {
 
   constructor(private sharedDataService: SharedDataService) {}
 
+  savedSimState: any = null;
+
   ngOnInit(): void {
+    this.sharedDataService.volatilitySimState$.subscribe(state => {
+      this.savedSimState = state;
+      this.checkState();
+    });
+
     // Subscribe to the optimal strategy data
     this.sharedDataService.chartData$.subscribe(data => {
       if (data && data.length > 0) {
@@ -387,6 +402,7 @@ export class BarChartComponent implements OnInit {
         this.hasStrategy = true;
         this.updateCalculatorBounds();
         setTimeout(() => this.createOrUpdateDistChart(), 0);
+        this.checkState();
       } else {
         this.hasStrategy = false;
         this.hasRun = false;
@@ -403,8 +419,35 @@ export class BarChartComponent implements OnInit {
         }
         this.updateCalculatorBounds();
         setTimeout(() => this.createOrUpdateDistChart(), 0);
+        this.checkState();
       }
     });
+  }
+
+  checkState() {
+    if (!this.hasStrategy || !this.inputData || !this.savedSimState) return;
+    
+    const currentHash = JSON.stringify(this.inputData);
+    if (this.savedSimState.inputHash === currentHash && this.savedSimState.variance === this.variance) {
+      // Restore state
+      this.hasRun = true;
+      this.showResults = true;
+      this.simulationResults = this.savedSimState.results;
+      this.avgYears = this.savedSimState.avgYears;
+      this.successRate = this.savedSimState.successRate;
+      this.p10 = this.savedSimState.p10;
+      this.p50 = this.savedSimState.p50;
+      this.p90 = this.savedSimState.p90;
+      const chartData = this.savedSimState.chartData;
+      const maxLimit = this.savedSimState.maxLimit;
+      setTimeout(() => {
+        this.createOrUpdateChart(chartData, maxLimit);
+      }, 0);
+    } else if (this.savedSimState.hasRun) {
+      // Inputs changed, auto-recalculate!
+      this.sharedDataService.updateVolatilitySimState(null);
+      setTimeout(() => this.runSimulation(), 0);
+    }
   }
 
   onChartMouseDown(event: MouseEvent) {
@@ -861,6 +904,15 @@ export class BarChartComponent implements OnInit {
     // Calculate metrics
     results.sort((a, b) => a - b);
     this.simulationResults = results;
+    
+    this.tooHighIncome = false;
+    if (results.length >= 50) {
+      const first50 = results.slice(0, 50);
+      if (first50.every(l => l === first50[0])) {
+        this.tooHighIncome = true;
+      }
+    }
+
     const sum = results.reduce((acc, v) => acc + v, 0);
     this.avgYears = sum / this.simulations;
     this.successRate = results.filter(v => v >= this.targetYears).length / this.simulations;
@@ -887,6 +939,22 @@ export class BarChartComponent implements OnInit {
       x: Number(key),
       y: distribution[Number(key)]
     }));
+
+    // Save state
+    const stateToSave = {
+      hasRun: true,
+      inputHash: JSON.stringify(this.inputData),
+      variance: this.variance,
+      results: this.simulationResults,
+      avgYears: this.avgYears,
+      successRate: this.successRate,
+      p10: this.p10,
+      p50: this.p50,
+      p90: this.p90,
+      chartData: chartData,
+      maxLimit: maxLimit
+    };
+    this.sharedDataService.updateVolatilitySimState(stateToSave);
 
     // Draw / update chart
     setTimeout(() => {
@@ -939,7 +1007,7 @@ export class BarChartComponent implements OnInit {
               display: false
             },
             ticks: {
-              color: '#bababa',
+              color: 'white',
               font: {
                 size: 10
               },
@@ -949,7 +1017,7 @@ export class BarChartComponent implements OnInit {
             title: {
               display: true,
               text: 'Portfolio Lifespan (Years)',
-              color: '#bababa'
+              color: 'white'
             }
           },
           y: {
@@ -957,12 +1025,12 @@ export class BarChartComponent implements OnInit {
               color: '#363532'
             },
             ticks: {
-              color: '#bababa'
+              color: 'white'
             },
             title: {
               display: true,
               text: 'Frequency',
-              color: '#bababa'
+              color: 'white'
             }
           }
         }

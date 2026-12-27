@@ -39,6 +39,10 @@ export class SelfTestChartComponent {
 
   @Input() states: State[] = [];
   stage = 1;
+  initialInputData: any = null;
+
+  optimizedRawData: any[] = [];
+  optimizedYears: number = 0;
 
   initState: State = {
     income: 0,
@@ -59,28 +63,128 @@ export class SelfTestChartComponent {
     private localOptimizerService: LocalOptimizerService
   ) {}
 
-  // handleDataFromChild(stage: number) {
-  //   console.log('Received data from child:', stage);
-  //   this.stage = stage;
-  //   // Do something with the data
-  // }
-
   handleDataFromChild(state: State) {
     console.log('Received data from child:', state);
     state.province = this.initState.province;
     state.interestRate = this.initState.interestRate;
-    this.states.push(state);
-    console.log('Parent State Array: ', this.states);
-    this.stage++;
-    // Do something with the data
-  }
 
-  optimizedYears: number = 0;
+    // Check how many active accounts remain in the state we just received
+    let activeCount = 0;
+    if (state.tfsaAmount !== undefined && state.tfsaAmount >= 100) activeCount++;
+    if (state.rrspAmount !== undefined && state.rrspAmount >= 100) activeCount++;
+    const margVal = (state.margAmountPrincipal || 0) + (state.margAmountCapitalGain || 0);
+    if (margVal >= 100) activeCount++;
+
+    if (activeCount === 1) {
+      // System calculates Phase 3 automatically based on last remaining account
+      state.tfsaPercent = (state.tfsaAmount !== undefined && state.tfsaAmount >= 100) ? 100 : 0;
+      state.rrspPercent = (state.rrspAmount !== undefined && state.rrspAmount >= 100) ? 100 : 0;
+      state.margPercent = (margVal >= 100) ? 100 : 0;
+
+      // Push Phase 3 start state to states
+      this.states.push(state);
+      this.stage++;
+
+      // Construct payload for the final phase
+      const payload = {
+        tfsaAmount: state.tfsaAmount || 0,
+        rrspAmount: state.rrspAmount || 0,
+        margAmountPrincipal: state.margAmountPrincipal || 0,
+        margAmountCapitalGain: state.margAmountCapitalGain || 0,
+        income: state.income || 0,
+        interestRate: this.initialInputData ? this.initialInputData.interestRate : 0,
+        province: state.province,
+        startingYear: state.startingYear || 0,
+        usePercentages: true,
+        tfsaPercent: state.tfsaPercent,
+        rrspPercent: state.rrspPercent,
+        margPercent: state.margPercent,
+        amountPerYear: this.initialInputData ? this.initialInputData.amountPerYear : 0,
+        dividendYield: this.initialInputData ? this.initialInputData.dividendYield : 0,
+        inflationRate: this.initialInputData ? this.initialInputData.inflationRate : 0
+      };
+
+      // Run simulation for phase 3:
+      const payloadSim = {
+        ...payload,
+        interestRate: Number(payload.interestRate) / 100
+      };
+      const data = this.localOptimizerService.computeBurndownSimulation(payloadSim);
+      if (data) {
+        console.log("auto phase calculation returned data:", data);
+        this.rawStagesData.push(data);
+        this.stagesData.push(data);
+        
+        const allStages = this.getAllStagesData();
+        this.data = this.transformDataForChart(allStages);
+        
+        this.tooHighIncome = false;
+        if (this.chart == null) {
+          this.createChart(this.data);
+        } else {
+          this.updateChart(data);
+        }
+
+        // Final state after phase 3
+        const endState = data[data.length - 1];
+        const finalEndingState: State = {
+          tfsaAmount: 0,
+          rrspAmount: 0,
+          margAmountPrincipal: 0,
+          margAmountCapitalGain: 0,
+          income: endState.accountState.income,
+          interestRate: endState.accountState.interestRate * 100,
+          province: endState.accountState.province,
+          startingYear: endState.year
+        };
+        endState.accountState.accounts.forEach((account: any) => {
+          switch (account.accountName) {
+            case "TFSA":
+              finalEndingState.tfsaAmount = account.principalAmount;
+              break;
+            case "RRSP":
+              finalEndingState.rrspAmount = account.principalAmount;
+              break;
+            case "MARG":
+              finalEndingState.margAmountPrincipal = account.totalValue ?? (account.principalAmount + (account.capitalGainAmount ?? 0));
+              finalEndingState.margAmountCapitalGain = account.capitalGainAmount ?? 0;
+              break;
+          }
+        });
+        
+        // Push final state so the UI registers depletion and hides active input
+        this.states.push(finalEndingState);
+        this.stage++;
+      }
+    } else {
+      // Normal flow: push state to states so the user can configure the next phase
+      this.states.push(state);
+      this.stage++;
+    }
+  }
 
   get customYears(): number {
     const flat = this.getAllStagesData();
     if (!flat || flat.length === 0) return 0;
     return flat[flat.length - 1].year;
+  }
+
+  formatYearDecToMonths(year: number): string {
+    const isNegative = year < 0;
+    const absYear = Math.abs(year);
+    const years = Math.floor(absYear);
+    const fractional = absYear - years;
+    const months = Math.round(fractional * 12);
+    
+    let text = '';
+    if (months === 0) {
+      text = `${years} years`;
+    } else if (months === 12) {
+      text = `${years + 1} years`;
+    } else {
+      text = `${years} yr, ${months} mo`;
+    }
+    return isNegative ? `-${text}` : text;
   }
 
   isFullyDepleted(): boolean {
@@ -91,19 +195,41 @@ export class SelfTestChartComponent {
   }
 
   getAllStagesData(): any[] {
-    // Flatten the array of arrays into a single array containing all stage data
     return this.stagesData.flat();
+  }
+
+  hasBalances(state: State): boolean {
+    const tfsaVal = state.tfsaAmount || 0;
+    const rrspVal = state.rrspAmount || 0;
+    const margVal = (state.margAmountPrincipal || 0) + (state.margAmountCapitalGain || 0);
+    return (tfsaVal + rrspVal + margVal) >= 100;
+  }
+
+  getPhaseDuration(index: number): string {
+    const currentState = this.states[index];
+    const nextState = this.states[index + 1];
+    if (!currentState || !nextState) return '';
+    const diff = nextState.startingYear! - currentState.startingYear!;
+    return this.formatYearDecToMonths(diff);
   }
 
   ngOnInit(): void {
     this.sharedDataService.chartData$.subscribe((data) => {
       if (data && data.length > 0) {
+        this.optimizedRawData = data;
         this.optimizedYears = data[data.length - 1].year;
+        if (this.stagesData.length > 0 && this.chart) {
+          const allStages = this.getAllStagesData();
+          this.data = this.transformDataForChart(allStages);
+          this.chart.data.datasets = this.mapDatasets(this.data);
+          this.chart.update();
+        }
       }
     });
 
     this.subscription = this.sharedDataService.currentInputData$.subscribe((data) => {
       console.log("GOT HERE 3: ", this.data);
+      this.initialInputData = data;
       this.initState.tfsaAmount = data.tfsaAmount;
       this.initState.rrspAmount = data.rrspAmount;
       this.initState.income = data.income;
@@ -133,8 +259,6 @@ export class SelfTestChartComponent {
     });
 
     this.sharedDataService.chartStage$.subscribe(data => {
-      // CONCAT THE DATA FROM OUR OBJECTS
-      // REDRAW THE CHART BASED ON STAGE
     });
 
     this.sharedDataService.chartData2$.subscribe(data => {
@@ -143,7 +267,6 @@ export class SelfTestChartComponent {
       if (data == null) {
         this.sharedService.notifyUserUpdateNeeded(true);
 
-        //redo calculations with higher income value
         if (this.chart) {
           this.chart.data.datasets = [];
           this.chart.update();
@@ -152,7 +275,6 @@ export class SelfTestChartComponent {
         return;
       }
 
-      // UPDATE THE CHART DATA ARRAY
       this.rawStagesData.push(data);
       this.stagesData.push(data);
       console.log("STAGES DATA: ", this.stagesData);
@@ -178,15 +300,15 @@ export class SelfTestChartComponent {
       this.data = this.transformDataForChart(allStages);
       console.log("updating chart with new data", this.data);
       
-      let preciseMaxYear = 0;
+      let customMaxYear = 0;
       allStages.forEach(item => {
-        if (item.year > preciseMaxYear) {
-          preciseMaxYear = item.year;
+        if (item.year > customMaxYear) {
+          customMaxYear = item.year;
         }
       });
-      this.chart.lifespan = preciseMaxYear;
+      this.chart.lifespan = customMaxYear;
       
-      let maxYear = Math.ceil(preciseMaxYear || 20);
+      let maxYear = Math.ceil(Math.max(customMaxYear, this.optimizedYears) || 20);
 
       if (this.chart.options.plugins && this.chart.options.plugins.zoom) {
         this.chart.options.plugins.zoom.limits = {
@@ -236,7 +358,6 @@ export class SelfTestChartComponent {
         totalValue += account.totalValue;
       });
 
-      // Add to TOTAL
       let totalData = chartData.find(d => d.name === 'TOTAL');
       if (!totalData) {
         totalData = { name: 'TOTAL', series: [] };
@@ -245,26 +366,49 @@ export class SelfTestChartComponent {
       const roundedYear = Math.round(result.year * 100) / 100;
       totalData.series.push({ name: `${roundedYear}`, value: totalValue });
     });
+
+    // Append optimized total line
+    if (this.optimizedRawData && this.optimizedRawData.length > 0) {
+      const filteredOpt = this.optimizedRawData.filter((result, index) => {
+        const isIntegerYear = Math.abs(result.year - Math.round(result.year)) < 1e-6;
+        const isLastItem = index === this.optimizedRawData.length - 1;
+        return isIntegerYear || isLastItem;
+      });
+
+      let optTotalData = chartData.find(d => d.name === 'OPTIMIZED TOTAL');
+      if (!optTotalData) {
+        optTotalData = { name: 'OPTIMIZED TOTAL', series: [] };
+        chartData.push(optTotalData);
+      }
+      
+      filteredOpt.forEach(result => {
+        let optTotalValue = 0;
+        result.accountState.accounts.forEach((account: any) => {
+          optTotalValue += account.totalValue;
+        });
+        const roundedYear = Math.round(result.year * 100) / 100;
+        optTotalData!.series.push({ name: `${roundedYear}`, value: optTotalValue });
+      });
+    }
+
     return chartData;
   }
 
   public chart: any;
 
   createChart(chartData: any[]): void {
-    console.log("dasdsa");
-    console.log(chartData);
-    console.log("dasdsa");
-
-    let preciseMaxYear = 0;
+    let customMaxYear = 0;
     chartData.forEach(dataset => {
-      dataset.series.forEach((s: any) => {
-        const y = Number(s.name);
-        if (y > preciseMaxYear) {
-          preciseMaxYear = y;
-        }
-      });
+      if (dataset.name !== 'OPTIMIZED TOTAL') {
+        dataset.series.forEach((s: any) => {
+          const y = Number(s.name);
+          if (y > customMaxYear) {
+            customMaxYear = y;
+          }
+        });
+      }
     });
-    let maxYear = Math.ceil(preciseMaxYear || 20);
+    let maxYear = Math.ceil(Math.max(customMaxYear, this.optimizedYears) || 20);
 
     const options = getChartOptions((year) => {
       const flatData = this.rawStagesData.flat();
@@ -309,7 +453,7 @@ export class SelfTestChartComponent {
       },
       options: options,
     });
-    this.chart.lifespan = preciseMaxYear;
+    this.chart.lifespan = customMaxYear;
   }
 
   private greyOutChart() {
@@ -324,6 +468,7 @@ export class SelfTestChartComponent {
       const name = (dataset.name || '').trim().toUpperCase();
       let color = '#ffffff';
       let isTotal = false;
+      let isOptTotal = false;
 
       if (name === 'TFSA') {
         color = '#ff6384';
@@ -331,9 +476,12 @@ export class SelfTestChartComponent {
         color = '#36a2eb';
       } else if (name === 'NON-REG' || name === 'MARG') {
         color = '#ffce56';
-      } else {
+      } else if (name === 'TOTAL') {
         color = '#2ecc71';
         isTotal = true;
+      } else if (name === 'OPTIMIZED TOTAL') {
+        color = '#e67e22';
+        isOptTotal = true;
       }
 
       const ds = {
@@ -349,29 +497,13 @@ export class SelfTestChartComponent {
         pointHoverBackgroundColor: color,
         pointBorderColor: color,
         pointHoverBorderColor: color,
-        borderWidth: isTotal ? 3 : 2,
+        borderWidth: isTotal || isOptTotal ? 3 : 2,
+        borderDash: isOptTotal ? [6, 4] : [],
         pointRadius: 0,
-        pointHoverRadius: isTotal ? 9 : 6,
+        pointHoverRadius: isTotal || isOptTotal ? 9 : 6,
         pointBorderWidth: 0,
         pointHoverBorderWidth: 0
       };
-
-      if (isTotal) {
-        console.log('%c[CHART SELF TEST DEBUG] TOTAL Dataset Config:', 'color: #2ecc71; font-weight: bold;', {
-          label: ds.label,
-          borderColor: ds.borderColor,
-          backgroundColor: ds.backgroundColor,
-          pointBackgroundColor: ds.pointBackgroundColor,
-          pointHoverBackgroundColor: ds.pointHoverBackgroundColor,
-          pointBorderColor: ds.pointBorderColor,
-          pointHoverBorderColor: ds.pointHoverBorderColor,
-          borderWidth: ds.borderWidth,
-          pointRadius: ds.pointRadius,
-          pointHoverRadius: ds.pointHoverRadius,
-          pointBorderWidth: ds.pointBorderWidth,
-          pointHoverBorderWidth: ds.pointHoverBorderWidth
-        });
-      }
 
       return ds;
     });
@@ -413,7 +545,7 @@ interface ChartData {
 }
 
 interface SeriesItem {
-  name: string; // Adjust the type if necessary (e.g., number, Date, etc.)
+  name: string;
   value: number;
 }
 
@@ -441,4 +573,7 @@ interface State {
   province?: string | null;
   startingYear?: number;
   endingYear?: number;
+  tfsaPercent?: number;
+  rrspPercent?: number;
+  margPercent?: number;
 }

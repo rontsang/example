@@ -1,48 +1,55 @@
 <form [formGroup]="userForm" (ngSubmit)="onSubmit()">
   <div class="input-container">
-    <label for="tfsaWithdraw">TFSA Withdrawal</label>
-    <div *ngIf="userForm.get('tfsaWithdraw')?.disabled; else enabledInputTfsa">
+    <label for="tfsaPercent">TFSA Withdrawal Allocation (%)</label>
+    <div *ngIf="isInputTFSADisabled; else enabledTfsa">
       <div class="disabled-placeholder">TFSA 0 Balance</div>
     </div>
-    <ng-template #enabledInputTfsa>
-      <input [placeholder]="isInputTFSADisabled ? 'TFSA 0 Balance' : 'Enter Withdrawal'"
-             [ngClass]="{'disabled-input': isInputTFSADisabled}"
-             #currencyInput
-             appCurrencyFormat type="text"
-             id="tfsaWithdraw"
-             formControlName="tfsaWithdraw">
+    <ng-template #enabledTfsa>
+      <div class="percent-input-row">
+        <input type="range" min="0" max="100" class="percent-slider" formControlName="tfsaPercent" (input)="onPercentSliderChange('tfsaPercent', $event)">
+        <div class="percent-textbox-wrap">
+          <input type="number" min="0" max="100" class="percent-number" formControlName="tfsaPercent" (change)="onPercentTextChange('tfsaPercent', $event)">
+          <span class="pct-suffix">%</span>
+        </div>
+      </div>
     </ng-template>
   </div>
 
   <div class="input-container">
-    <label for="rrspWithdraw">RRSP Withdrawal</label>
-    <div *ngIf="userForm.get('rrspWithdraw')?.disabled; else enabledInputRrsp">
+    <label for="rrspPercent">RRSP Withdrawal Allocation (%)</label>
+    <div *ngIf="isInputRRSPDisabled; else enabledRrsp">
       <div class="disabled-placeholder">RRSP 0 Balance</div>
     </div>
-    <ng-template #enabledInputRrsp>
-      <input [placeholder]="isInputRRSPDisabled ? 'RRSP 0 Balance' : 'Enter Withdrawal'"
-             [ngClass]="{'disabled-input': isInputRRSPDisabled}"
-             #currencyInput
-             appCurrencyFormat type="text"
-             id="rrspWithdraw"
-             formControlName="rrspWithdraw">
+    <ng-template #enabledRrsp>
+      <div class="percent-input-row">
+        <input type="range" min="0" max="100" class="percent-slider" formControlName="rrspPercent" (input)="onPercentSliderChange('rrspPercent', $event)">
+        <div class="percent-textbox-wrap">
+          <input type="number" min="0" max="100" class="percent-number" formControlName="rrspPercent" (change)="onPercentTextChange('rrspPercent', $event)">
+          <span class="pct-suffix">%</span>
+        </div>
+      </div>
     </ng-template>
   </div>
 
   <div class="input-container">
-    <label for="margWithdraw">Non-registered Withdrawal</label>
-    <div *ngIf="userForm.get('margWithdraw')?.disabled; else enabledInputMarg">
+    <label for="margPercent">Non-registered Withdrawal Allocation (%)</label>
+    <div *ngIf="isInputMARGDisabled; else enabledMarg">
       <div class="disabled-placeholder">Non-registered 0 Balance</div>
     </div>
-    <ng-template #enabledInputMarg>
-      <input [placeholder]="isInputMARGDisabled ? 'NON-REG 0 Balance' : 'Enter Withdrawal'"
-             [ngClass]="{'disabled-input': isInputMARGDisabled}"
-             #currencyInput
-             appCurrencyFormat type="text"
-             id="margWithdraw"
-             formControlName="margWithdraw">
+    <ng-template #enabledMarg>
+      <div class="percent-input-row">
+        <input type="range" min="0" max="100" class="percent-slider" formControlName="margPercent" (input)="onPercentSliderChange('margPercent', $event)">
+        <div class="percent-textbox-wrap">
+          <input type="number" min="0" max="100" class="percent-number" formControlName="margPercent" (change)="onPercentTextChange('margPercent', $event)">
+          <span class="pct-suffix">%</span>
+        </div>
+      </div>
     </ng-template>
   </div>
 
-  <button type="submit">{{ isSubmitted ? 'Recalculate' : 'Run' }}</button>
+  <div class="total-pct-indicator" [class.invalid]="totalPct !== 100">
+    Total Allocation: {{ totalPct }}%
+  </div>
+
+  <button type="submit" [disabled]="totalPct !== 100 && activeAccountCount > 0">{{ isSubmitted ? 'Recalculate' : 'Next' }}</button>
 </form>

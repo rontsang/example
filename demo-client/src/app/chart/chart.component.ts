@@ -14,6 +14,9 @@ import {MatIcon} from "@angular/material/icon";
 import { BarChartComponent } from '../bar-chart/bar-chart.component';
 import { LocalOptimizerService } from '../services/local-optimizer.service';
 import { SelfTestChartComponent } from '../self-test-chart/self-test-chart.component';
+import { RandomStratsComponent } from '../random-strats/random-strats.component';
+import { RlOptimizerComponent } from '../rl-optimizer/rl-optimizer.component';
+import { ModelComparisonsComponent } from '../model-comparisons/model-comparisons.component';
 
 @Component({
   selector: 'app-chart',
@@ -27,19 +30,24 @@ import { SelfTestChartComponent } from '../self-test-chart/self-test-chart.compo
     MatTooltipModule,
     MatIcon,
     BarChartComponent,
-    SelfTestChartComponent
+    SelfTestChartComponent,
+    RandomStratsComponent,
+    RlOptimizerComponent,
+    ModelComparisonsComponent
   ],
   templateUrl: './chart.component.html',
   styleUrl: './chart.component.css'
 })
 export class ChartComponent {
 
-  currentView: 'graph' | 'table' | 'monte-carlo' | 'test' = 'graph';
+  currentView: 'graph' | 'table' | 'volatility-sim' | 'monte-carlo' | 'rl-optimizer' | 'test' | 'model-comparisons' = 'rl-optimizer';
   docsHtml: SafeHtml = '';
   data: ChartData[] = [];
   strategies: WithdrawalStrategy[] = [];
   summaries: Summary[] = [];
   tooHighIncome: boolean = false;
+  showInlineLegacySlider: boolean = false;
+  inlineCharityRatioPct: number = 30;
   hasShownTooRichWarning: boolean = false;
   warning: boolean = false; //duplicate
   totalWithdrawal: number = 0;
@@ -50,8 +58,55 @@ export class ChartComponent {
   inputData: any = null;
   hoveredYearData: any = null;
 
+  optimizerMode: 'deterministic' | 'stochastic' = 'stochastic';
+  rlSection: 'summary' | 'goal' | 'legacy' | 'details' = 'summary';
+
   setView(view: string) {
+    if (view === 'graph') this.optimizerMode = 'deterministic';
+    else if (view === 'rl-optimizer') this.optimizerMode = 'stochastic';
     this.sharedService.setCurrentView(view);
+  }
+
+  setOptimizerMode(mode: 'deterministic' | 'stochastic') {
+    this.optimizerMode = mode;
+    if (mode === 'deterministic') {
+      this.sharedService.setCurrentView('graph');
+    } else {
+      this.rlSection = 'summary';
+      this.sharedService.setCurrentView('rl-optimizer');
+    }
+  }
+
+  openResultView(target: 'burndown' | 'volatility' | 'monte-carlo' | 'goal' | 'legacy') {
+    if (target === 'volatility') {
+      this.sharedService.setCurrentView('volatility-sim');
+    } else if (target === 'monte-carlo') {
+      this.sharedService.setCurrentView('monte-carlo');
+    } else if (target === 'burndown') {
+      if (this.optimizerMode === 'deterministic') {
+        this.sharedService.setCurrentView('graph');
+      } else {
+        this.rlSection = 'details';
+        this.sharedService.setCurrentView('rl-optimizer');
+      }
+    } else if (target === 'goal') {
+      this.optimizerMode = 'stochastic';
+      this.rlSection = this.currentView === 'rl-optimizer' && this.rlSection === 'goal' ? 'summary' : 'goal';
+      this.sharedService.setCurrentView('rl-optimizer');
+    } else if (target === 'legacy') {
+      this.optimizerMode = 'stochastic';
+      this.rlSection = 'legacy';
+      this.sharedService.setHasSurplus(true);
+      this.sharedService.setCurrentView('rl-optimizer');
+    }
+  }
+
+  onInlineLegacySliderChange(val: any): void {
+    const pct = Math.max(0, Math.min(100, Number(val) || 0));
+    this.inlineCharityRatioPct = pct;
+    if (this.inputData) {
+      this.sharedDataService.updateInputData({ ...this.inputData, charityRatioPct: pct });
+    }
   }
 
   isMinYear(): boolean {
@@ -73,31 +128,38 @@ export class ChartComponent {
   }
 
   panYear(direction: number) {
-    if (!this.rawData || this.rawData.length === 0 || !this.hoveredYearData) return;
+    if (!this.rawData || this.rawData.length === 0) return;
+
+    if (!this.hoveredYearData) {
+      this.hoveredYearData = this.rawData[0];
+      this.updateActiveChartElements();
+      return;
+    }
 
     const currentIndex = this.rawData.findIndex(item => item.year === this.hoveredYearData.year);
-    if (currentIndex === -1) return;
+    if (currentIndex === -1) {
+      this.hoveredYearData = this.rawData[0];
+      this.updateActiveChartElements();
+      return;
+    }
 
     const nextIndex = currentIndex + direction;
     if (nextIndex >= 0 && nextIndex < this.rawData.length) {
       const nextItem = this.rawData[nextIndex];
-      let preciseMaxYear = 0;
-      this.rawData.forEach(item => {
-        if (item.year > preciseMaxYear) {
-          preciseMaxYear = item.year;
-        }
-      });
-      const maxIntYear = Math.floor(preciseMaxYear);
-      if (nextItem.year <= maxIntYear) {
-        this.hoveredYearData = nextItem;
-        this.updateActiveChartElements();
-      }
+      this.hoveredYearData = nextItem;
+      this.updateActiveChartElements();
     }
   }
 
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent) {
     if (this.currentView !== 'graph') return;
+
+    // Do not intercept keystrokes if an input, textarea, or select has focus
+    const target = event.target as HTMLElement;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+      return;
+    }
 
     if (event.key === 'ArrowLeft' || event.key === '<' || event.key === ',') {
       this.panYear(-1);
@@ -123,7 +185,7 @@ export class ChartComponent {
 
   ngOnInit(): void {
     this.sharedService.currentView$.subscribe(view => {
-      this.currentView = view as 'graph' | 'table' | 'monte-carlo' | 'test';
+      this.currentView = view as 'graph' | 'table' | 'volatility-sim' | 'monte-carlo' | 'rl-optimizer' | 'test' | 'model-comparisons';
       if (view === 'docs' && !this.docsHtml) {
         this.loadDocs();
       }
@@ -158,6 +220,7 @@ export class ChartComponent {
           this.chart.update();
         }
         this.tooHighIncome = true;
+    this.sharedService.setHasSurplus(true);
       } else {
         this.unfilteredRawData = data;
         const filtered = this.filterRawData(data);
@@ -177,19 +240,19 @@ export class ChartComponent {
         });
 
         if (preciseMaxYear >= 100.0) {
-          if (!this.hasShownTooRichWarning) {
-            this.tooHighIncome = true;
-            this.hasShownTooRichWarning = true;
-          } else {
-            this.tooHighIncome = false;
-          }
+          this.tooHighIncome = true;
+    this.sharedService.setHasSurplus(true);
         } else {
           this.tooHighIncome = false;
+          this.sharedService.setHasSurplus(false);
         }
 
         this.hoveredYearData = this.getYearData(0);
         if (this.chart == null) {
           this.createChart(this.data);
+          this.getWithdrawalStrategy(data);
+          this.chart.phaseSummaries = this.summaries;
+          this.chart.update();
         } else {
           this.updateChart(data);
         }
@@ -235,9 +298,12 @@ export class ChartComponent {
     const datasetsCount = this.chart.data.datasets.length;
     const activeElements = [];
     for (let i = 0; i < datasetsCount; i++) {
+      const meta = this.chart.getDatasetMeta(i);
+      const elem = meta && meta.data ? meta.data[index] : undefined;
       activeElements.push({
         datasetIndex: i,
-        index: index
+        index: index,
+        element: elem
       });
     }
     this.chart.setActiveElements(activeElements);
@@ -254,11 +320,76 @@ export class ChartComponent {
 
   filterRawData(data: any[]): any[] {
     if (!data) return [];
-    return data.filter((item, index) => {
+    const result: any[] = [];
+    const seenYears = new Set<string>();
+    
+    data.forEach((item, index) => {
       const isIntegerYear = Math.abs(item.year - Math.round(item.year)) < 1e-6;
       const isLastItem = index === data.length - 1;
-      return isIntegerYear || isLastItem;
+      
+      if (isIntegerYear || isLastItem) {
+        const yearKey = item.year.toFixed(4);
+        if (!seenYears.has(yearKey)) {
+          seenYears.add(yearKey);
+          result.push(item);
+        } else {
+          const idx = result.findIndex(r => r.year.toFixed(4) === yearKey);
+          if (idx !== -1) {
+            result[idx] = item;
+          }
+        }
+      }
     });
+    return result;
+  }
+
+  getPhaseForYear(year: number) {
+    if (!this.summaries || this.summaries.length === 0) return null;
+    for (let i = 0; i < this.summaries.length; i++) {
+      const s = this.summaries[i];
+      if (year >= s.startYear - 1e-6 && year <= s.endYear + 1e-6) {
+        return {
+          phaseIndex: i + 1,
+          startYear: s.startYear,
+          endYear: s.endYear,
+          summary: s
+        };
+      }
+    }
+    // Fallback: find the first phase that ends after the year
+    for (let i = 0; i < this.summaries.length; i++) {
+      const s = this.summaries[i];
+      if (year <= s.endYear + 1e-6) {
+        return {
+          phaseIndex: i + 1,
+          startYear: s.startYear,
+          endYear: s.endYear,
+          summary: s
+        };
+      }
+    }
+    return null;
+  }
+
+  formatYearDecToMonths(year: number | null | undefined): string {
+    if (year === null || year === undefined) return '';
+    const years = Math.floor(year);
+    const fractional = year - years;
+    const months = Math.round(fractional * 12);
+    
+    const yearsStr = years === 1 ? '1 year' : `${years} years`;
+    const monthsStr = months === 1 ? '1 month' : `${months} months`;
+    
+    if (years === 0 && months === 0) {
+      return '0 months';
+    } else if (years === 0) {
+      return monthsStr;
+    } else if (months === 0 || months === 12) {
+      const finalYears = months === 12 ? years + 1 : years;
+      return finalYears === 1 ? '1 year' : `${finalYears} years`;
+    } else {
+      return `${yearsStr} ${monthsStr}`;
+    }
   }
 
   loadDocs() {
@@ -401,8 +532,7 @@ export class ChartComponent {
         preciseMaxYear = item.year;
       }
     });
-    const maxIntYear = Math.floor(preciseMaxYear);
-    const clampedYear = Math.min(year, maxIntYear);
+    const clampedYear = Math.min(year, preciseMaxYear);
 
     let closestItem = null;
     let minDiff = Infinity;
@@ -426,8 +556,45 @@ export class ChartComponent {
     if (!this.hoveredYearData) return null;
 
     const data = this.hoveredYearData;
-    const accounts = data.accountState.accounts;
+    const calStartYear = Math.floor(data.year);
+    if (!this.unfilteredRawData || this.unfilteredRawData.length === 0) return null;
 
+    const isOutOfMoney = data === this.unfilteredRawData[this.unfilteredRawData.length - 1] ||
+                         Math.abs(data.year - this.unfilteredRawData[this.unfilteredRawData.length - 1].year) < 1e-6;
+
+    let startItem;
+    if (isOutOfMoney) {
+      startItem = data;
+    } else {
+      startItem = this.unfilteredRawData.find((e: any) => Math.abs(e.year - calStartYear) < 1e-6);
+      if (!startItem) {
+        let closest = this.unfilteredRawData[0];
+        let minDiff = Infinity;
+        for (const e of this.unfilteredRawData) {
+          if (e.year <= calStartYear + 1e-6) {
+            const diff = calStartYear - e.year;
+            if (diff < minDiff) {
+              minDiff = diff;
+              closest = e;
+            }
+          }
+        }
+        startItem = closest;
+      }
+    }
+
+    let endItem;
+    if (isOutOfMoney) {
+      endItem = data;
+    } else {
+      const calEndYear = calStartYear + 1;
+      endItem = this.unfilteredRawData.find((e: any) => Math.abs(e.year - calEndYear) < 1e-6);
+      if (!endItem) {
+        endItem = this.unfilteredRawData[this.unfilteredRawData.length - 1];
+      }
+    }
+
+    const accounts = startItem.accountState.accounts;
     const tfsaAcc = accounts.find((a: any) => a.accountName === 'TFSA');
     const rrspAcc = accounts.find((a: any) => a.accountName === 'RRSP');
     const margAcc = accounts.find((a: any) => a.accountName === 'MARG' || a.accountName === 'NON-REG');
@@ -436,35 +603,79 @@ export class ChartComponent {
     const rrspBalance = rrspAcc ? rrspAcc.totalValue : 0;
     const margBalance = margAcc ? margAcc.totalValue : 0;
 
-    const actualW = this.calculateYearlyActuals(Math.floor(data.year), data);
-    const phaseTransitionNote = this.getPhaseTransitionNote(Math.floor(data.year));
+    const actualW = isOutOfMoney ? {
+      tfsaWithdrawal: 0,
+      rrspWithdrawal: 0,
+      nonRegWithdrawal: 0,
+      tfsaTaxable: 0,
+      rrspTaxable: 0,
+      nonRegTaxable: 0,
+      income: 0,
+      dividends: 0,
+      dividendTaxable: 0,
+      totalTaxable: 0,
+      taxesOwed: 0,
+      totalWithdrawal: 0,
+      effectiveIncome: 0,
+      totalAfterTax: 0,
+      provinceName: startItem?.accountState?.province || "Ontario"
+    } : this.calculateYearlyActuals(calStartYear, startItem);
+    const phaseTransitionNote = isOutOfMoney ? null : this.getPhaseTransitionNote(calStartYear);
 
     // Calculation details for margin (Non-Reg)
-    const margTotalValue = margAcc ? (margAcc.principalAmount + margAcc.capitalGainsAmount) : 0;
-    const margCapitalGains = margAcc ? margAcc.capitalGainsAmount : 0;
+    const margTotalValue = margAcc ? ((margAcc.principalAmount ?? 0) + (margAcc.capitalGainsAmount ?? 0)) : 0;
+    const margCapitalGains = margAcc ? (margAcc.capitalGainsAmount ?? 0) : 0;
     const capGainsPct = margTotalValue > 0 ? (margCapitalGains / margTotalValue) * 100 : 0;
 
     const provincialDividendCreditPct = this.localOptimizerService.getProvincialDividendCreditRate(actualW.provinceName) * 100;
 
-    // Find ending balances for this year (start of next integer year, or 0 if depleted/last year)
-    let tfsaEnd = 0;
-    let rrspEnd = 0;
-    let nonRegEnd = 0;
-    if (this.rawData) {
-      const nextEvent = this.rawData.find((item: any) => item.year >= data.year + 1 - 1e-6);
-      if (nextEvent) {
-        const nextTfsaAcc = nextEvent.accountState.accounts.find((a: any) => a.accountName === 'TFSA');
-        const nextRrspAcc = nextEvent.accountState.accounts.find((a: any) => a.accountName === 'RRSP');
-        const nextMargAcc = nextEvent.accountState.accounts.find((a: any) => a.accountName === 'MARG' || a.accountName === 'NON-REG');
-        
-        tfsaEnd = nextTfsaAcc ? nextTfsaAcc.totalValue : 0;
-        rrspEnd = nextRrspAcc ? nextRrspAcc.totalValue : 0;
-        nonRegEnd = nextMargAcc ? nextMargAcc.totalValue : 0;
+    const nextAccounts = endItem.accountState.accounts;
+    const nextTfsaAcc = nextAccounts.find((a: any) => a.accountName === 'TFSA');
+    const nextRrspAcc = nextAccounts.find((a: any) => a.accountName === 'RRSP');
+    const nextMargAcc = nextAccounts.find((a: any) => a.accountName === 'MARG' || a.accountName === 'NON-REG');
+
+    const tfsaEnd = nextTfsaAcc ? nextTfsaAcc.totalValue : 0;
+    const rrspEnd = nextRrspAcc ? nextRrspAcc.totalValue : 0;
+    const nonRegEnd = nextMargAcc ? nextMargAcc.totalValue : 0;
+
+    const phaseInfo = this.getPhaseForYear(data.year);
+
+    const formatYearMonth = (yearDec: number) => {
+      const yearVal = Math.floor(yearDec);
+      const fractional = yearDec - yearVal;
+      const monthIdx = Math.min(11, Math.max(0, Math.round(fractional * 12)));
+      if (monthIdx === 0) {
+        return `Year ${yearVal}`;
+      } else {
+        const monthLabel = monthIdx === 1 ? '1 month' : `${monthIdx} months`;
+        return `Year ${yearVal}, ${monthLabel}`;
+      }
+    };
+
+    const yearMonthStr = formatYearMonth(data.year);
+
+    let displayTitle = '';
+    if (isOutOfMoney) {
+      displayTitle = `${yearMonthStr} - Out of money 🥲`;
+    } else {
+      const isFinalRange = Math.abs(endItem.year - Math.round(endItem.year)) > 1e-6;
+      if (isFinalRange) {
+        displayTitle = `Year ${calStartYear} → ${formatYearMonth(endItem.year)}`;
+      } else {
+        displayTitle = `Year ${calStartYear} → Year ${calStartYear + 1}`;
       }
     }
 
     return {
       year: data.year,
+      phaseIndex: phaseInfo ? phaseInfo.phaseIndex : null,
+      phaseStart: phaseInfo ? phaseInfo.startYear : null,
+      phaseEnd: phaseInfo ? phaseInfo.endYear : null,
+      phaseStartYear: phaseInfo ? Math.floor(phaseInfo.startYear) + 1 : null,
+      phaseEndYear: phaseInfo ? Math.ceil(phaseInfo.endYear) : null,
+      displayYear: calStartYear,
+      displayTitle,
+      isOutOfMoney,
       provinceName: actualW.provinceName,
       provincialDividendCreditPct,
       phaseTransitionNote,
@@ -566,8 +777,6 @@ export class ChartComponent {
           const dt = evB.year - evA.year;
           if (dt <= 0) continue;
 
-          const interestRate = evA.accountState.interestRate || 0;
-          const dividendYield = evA.accountState.dividendYield || 0;
           provinceName = evA.accountState.province || "Ontario";
 
           const accountsList = evA.accountState.accountsList || [];
@@ -576,33 +785,24 @@ export class ChartComponent {
           const margIdx = accountsList.indexOf('MARG') !== -1 ? accountsList.indexOf('MARG') : accountsList.indexOf('NON-REG');
 
           // TFSA
-          const tfsaA = evA.accountState.accounts.find((a: any) => a.accountName === 'TFSA');
-          const tfsaB = evB.accountState.accounts.find((a: any) => a.accountName === 'TFSA');
-          if (tfsaA && tfsaB) {
-            const growth = tfsaA.totalValue * interestRate * dt;
-            tfsaWithdrawalSum += Math.max(0, tfsaA.totalValue + growth - tfsaB.totalValue);
+          if (tfsaIdx !== -1) {
+            tfsaWithdrawalSum += (evA.preTaxAmounts[tfsaIdx] || 0) * dt;
           }
           if (tfsaIdx !== -1 && evA.taxableAmount) {
             tfsaTaxableSum += (evA.taxableAmount[tfsaIdx] || 0) * dt;
           }
 
           // RRSP
-          const rrspA = evA.accountState.accounts.find((a: any) => a.accountName === 'RRSP');
-          const rrspB = evB.accountState.accounts.find((a: any) => a.accountName === 'RRSP');
-          if (rrspA && rrspB) {
-            const growth = rrspA.totalValue * interestRate * dt;
-            rrspWithdrawalSum += Math.max(0, rrspA.totalValue + growth - rrspB.totalValue);
+          if (rrspIdx !== -1) {
+            rrspWithdrawalSum += (evA.preTaxAmounts[rrspIdx] || 0) * dt;
           }
           if (rrspIdx !== -1 && evA.taxableAmount) {
             rrspTaxableSum += (evA.taxableAmount[rrspIdx] || 0) * dt;
           }
 
           // Non-Reg
-          const margA = evA.accountState.accounts.find((a: any) => a.accountName === 'MARG' || a.accountName === 'NON-REG');
-          const margB = evB.accountState.accounts.find((a: any) => a.accountName === 'MARG' || a.accountName === 'NON-REG');
-          if (margA && margB) {
-            const growth = margA.totalValue * (interestRate - dividendYield) * dt;
-            nonRegWithdrawalSum += Math.max(0, margA.totalValue + growth - margB.totalValue);
+          if (margIdx !== -1) {
+            nonRegWithdrawalSum += (evA.preTaxAmounts[margIdx] || 0) * dt;
           }
           if (margIdx !== -1 && evA.taxableAmount) {
             nonRegTaxableSum += (evA.taxableAmount[margIdx] || 0) * dt;
@@ -651,7 +851,7 @@ export class ChartComponent {
     }
 
     // Cap withdrawal sums at starting balances to prevent withdrawing more than possible (e.g. including interest rate growth in withdrawal display)
-    if (fallbackItem) {
+    if (fallbackItem && !hasActuals) {
       tfsaWithdrawalSum = Math.min(startTfsa, tfsaWithdrawalSum);
       rrspWithdrawalSum = Math.min(startRrsp, rrspWithdrawalSum);
       nonRegWithdrawalSum = Math.min(startNonReg, nonRegWithdrawalSum);
@@ -747,14 +947,18 @@ export class ChartComponent {
         this.chart.options.scales['x'].max = maxYear;
       }
 
+      this.getWithdrawalStrategy(data);
+      this.chart.phaseSummaries = this.summaries;
       this.chart.data.datasets = this.mapDatasets(this.data);
 
       this.chart.update();
       if (this.chart.resetZoom) {
         this.chart.resetZoom();
       }
+      if (!this.hoveredYearData && filtered.length > 0) {
+        this.hoveredYearData = filtered[0];
+      }
       this.updateActiveChartElements();
-      this.getWithdrawalStrategy(data);
     }
   }
 
@@ -852,6 +1056,9 @@ export class ChartComponent {
       options: options,
     });
     this.chart.lifespan = preciseMaxYear;
+    if (!this.hoveredYearData && this.rawData && this.rawData.length > 0) {
+      this.hoveredYearData = this.rawData[0];
+    }
     this.updateActiveChartElements();
   }
 
@@ -868,7 +1075,7 @@ export class ChartComponent {
     let stage = 1;
     rawData.forEach((item, index) => {
       // Check if preTaxAmounts have changed
-      if (!lastPreTaxAmounts || !this.arraysEqual(lastPreTaxAmounts, item.preTaxAmounts)) {
+      if (!lastPreTaxAmounts || !this.areActiveAccountsEqual(lastPreTaxAmounts, item.preTaxAmounts)) {
         console.log("lastPreTaxAmounts", lastPreTaxAmounts);
         if (lastPreTaxAmounts) {
           console.log("STAGE", stage);
@@ -955,6 +1162,19 @@ export class ChartComponent {
     this.summaries = summaries;
     this.totalWithdrawal = summaries.reduce((total, summary) => total + summary.withdrawals.reduce((acc, withdrawal) => acc + withdrawal.preTaxAmounts, 0), 0);
     console.log(this.totalWithdrawal);
+  }
+
+  areActiveAccountsEqual(a: number[], b: number[]): boolean {
+    if (a === b) return true;
+    if (a == null || b == null) return false;
+    if (a.length !== b.length) return false;
+
+    for (let i = 0; i < a.length; ++i) {
+      const aActive = a[i] > 0.01;
+      const bActive = b[i] > 0.01;
+      if (aActive !== bActive) return false;
+    }
+    return true;
   }
 
   arraysEqual(a: number[], b: number[]): boolean {
@@ -1046,6 +1266,8 @@ export class ChartComponent {
 interface Account {
   accountName: string;
   totalValue: number;
+  principalAmount?: number;
+  capitalGainsAmount?: number;
 }
 
 interface AccountState {

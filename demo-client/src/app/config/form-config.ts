@@ -4,13 +4,25 @@ export const FORM_CONFIG = {
     rrspAmount: 500000,
     margAmountPrincipal: 800000,
     margAmountCapitalGain: 400000,
-    income: 5000,
-    interestRate: 3.0,
-    inflationRate: 2.0,
-    amountPerYear: 60000,
-    dividendYield: 1.0,
+    income: 25000,
+    interestRate: 9.2,
+    inflationRate: 2.5,
+    amountPerYear: 85000,
+    dividendYield: 3.1,
     variance: 10,
-    province: 'Ontario'
+    province: 'Ontario',
+    currentAge: 35,
+    lifeExpectancy: 80,
+    targetFutureAmount: 3000000,
+    targetEndYear: new Date().getFullYear() + 5,
+    charityRatioPct: 30,
+    protectPrincipalP10: true,
+    safetyFloorAmount: 2000000,
+    safetyFloorWorstPct: 10,
+    floorLockGuardrail: false,
+    maritalStatus: 'single',
+    safetyMode: 'standard',
+    enableSpendingSmile: false
   },
   sliders: {
     tfsaAmount: {
@@ -35,7 +47,7 @@ export const FORM_CONFIG = {
     },
     income: {
       min: 0,
-      maxDefault: 20000,
+      maxDefault: 50000,
       step: 500
     },
     interestRate: {
