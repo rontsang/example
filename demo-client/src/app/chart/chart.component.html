@@ -1,25 +1,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400&display=swap" rel="stylesheet">
 
 <ng-container *ngIf="currentView !== 'model-comparisons'">
-
-<div class="nav-container">
-  <div class="nav-group">
-    <span class="group-label">Optimizer</span>
-    <div class="view-toggle">
-      <button (click)="setOptimizerMode('stochastic')" [class.active]="optimizerMode === 'stochastic' && currentView === 'rl-optimizer' && rlSection === 'summary'">Stochastic</button>
-      <button (click)="setOptimizerMode('deterministic')" [class.active]="optimizerMode === 'deterministic' && currentView === 'graph'">Deterministic</button>
-      <button (click)="setView('test')" [class.active]="currentView === 'test'">Self</button>
-    </div>
-  </div>
-  <div class="nav-group">
-    <span class="group-label">Projections</span>
-    <div class="view-toggle">
-      <button *ngIf="optimizerMode === 'deterministic' || currentView === 'test'" (click)="openResultView('volatility')" [class.active]="currentView === 'volatility-sim'">Volatility</button>
-      <button *ngIf="optimizerMode === 'deterministic' || currentView === 'test'" (click)="openResultView('monte-carlo')" [class.active]="currentView === 'monte-carlo'">Monte Carlo</button>
-      <button *ngIf="optimizerMode === 'stochastic' && currentView !== 'test'" (click)="openResultView('goal')" [class.active]="currentView === 'rl-optimizer' && rlSection === 'goal'">Goal &amp; Safety</button>
-    </div>
-  </div>
-</div>
 </ng-container>
 
 <div class="results-wrapper">

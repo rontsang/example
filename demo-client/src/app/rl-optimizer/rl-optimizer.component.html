@@ -18,10 +18,9 @@
     <!-- ========================================== -->
     <ng-container *ngIf="activeSection === 'summary'">
       <div class="overview-grid compact-kpis">
-        <div class="overview-card clickable" *ngIf="goalResult" (click)="setActiveSection('goal')" title="Open Goal & Safety Frontier">
+        <div class="overview-card" *ngIf="goalResult">
           <div class="ov-top">
             <span class="ov-kicker">GOAL {{ fmtShort(goalResult.targetAmount) }} AT AGE {{ goalTargetAge }}</span>
-            <span class="ov-mini-link">&rarr;</span>
           </div>
           <div class="ov-title">{{ (liveGoalHitPct !== null ? liveGoalHitPct : goalResult.bestPlan.hitProbabilityPct) | number:'1.0-0' }}%</div>
         </div>
@@ -75,18 +74,12 @@
       <div class="chart-box hero-chart-box">
         <div class="safety-slider-bar" *ngIf="burndownViewMode === 'density'">
           <div class="ssb-left">
-            <span class="ssb-title">Safety Clamp</span>
             <span class="ssb-mode">{{ safetyProfile.label }}</span>
-            <span class="ssb-chip">Vol ≤ {{ safetyProfile.maxVolPct | number:'1.1-1' }}%</span>
-            <span class="ssb-chip">Max DD ≤ {{ safetyProfile.maxDrawdownPct }}%</span>
-            <span class="ssb-sync" [class.preview]="fluidSyncState === 'preview'" [class.refining]="fluidSyncState === 'refining'" [class.exact]="fluidSyncState === 'exact'">
-              {{ fluidSyncState === 'preview' ? '● Live Preview' : fluidSyncState === 'refining' ? '◌ Refining...' : '✓ Exact' }}
-            </span>
           </div>
           <div class="ssb-track-row">
             <span class="ssb-end">Growth</span>
             <input type="range" class="ssb-range" min="0" max="100" step="1" [value]="safetySliderVal" (input)="onSafetySliderInput($any($event.target).value)">
-            <span class="ssb-end">Max Safety</span>
+            <span class="ssb-end">Conservative</span>
           </div>
         </div>
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">

@@ -23,11 +23,11 @@ export class AppComponent implements OnInit {
   activeMobileView: 'input' | 'output' = 'input';
   currentView: string = 'rl-optimizer';
   themeMenuOpen = false;
-  activeThemeId = 'default';
+  activeThemeId = 'nord';
   readonly themes: { id: string; name: string; bg: string; card: string; accent: string; light?: boolean }[] = [
     { id: 'default', name: 'Default Charcoal', bg: '#161512', card: '#1e1c18', accent: '#3b82f6' },
     { id: 'midnight', name: 'Midnight Bloomberg', bg: '#0b1120', card: '#131c31', accent: '#38bdf8' },
-    { id: 'nord', name: 'Nordic Frost', bg: '#242933', card: '#2e3440', accent: '#88c0d0' },
+    { id: 'nord', name: 'Nordic Frost', bg: '#212630', card: '#2c3240', accent: '#88c0d0' },
     { id: 'forest', name: 'Forest Wealth', bg: '#0f1a14', card: '#16261d', accent: '#34d399' },
     { id: 'espresso', name: 'Espresso Gold', bg: '#17120e', card: '#231b15', accent: '#eab308' },
     { id: 'tokyo', name: 'Tokyo Night', bg: '#131524', card: '#1b1e33', accent: '#7aa2f7' },
@@ -59,6 +59,11 @@ export class AppComponent implements OnInit {
 
   openModelComparisons() {
     this.sharedService.setCurrentView('model-comparisons');
+    this.activeMobileView = 'output';
+  }
+
+  openSelfTest() {
+    this.sharedService.setCurrentView('test');
     this.activeMobileView = 'output';
   }
 
@@ -97,8 +102,12 @@ export class AppComponent implements OnInit {
       const savedTheme = localStorage.getItem('northrunway_theme_v1');
       if (savedTheme && this.themes.some(x => x.id === savedTheme)) {
         this.setTheme(savedTheme);
+      } else {
+        this.setTheme('nord');
       }
-    } catch {}
+    } catch {
+      this.setTheme('nord');
+    }
     this.sub = this.helloService.getServerMessage().subscribe({
       next: data => {
         this.content = data;
