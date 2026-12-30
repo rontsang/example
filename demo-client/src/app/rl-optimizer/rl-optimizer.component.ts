@@ -135,6 +135,48 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   private morphRafId: number | null = null;
   private sliderDebounceTimer: any = null;
   private sliderRefineSeq: number = 0;
+  readonly bellCurveGeometry = (() => {
+    const baseY = 54;
+    const peakY = 8;
+    const amp = baseY - peakY;
+    // Monotonic quantile anchors spaced evenly across 640px for zero label overlap
+    const knots: { x: number; z: number; key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; color: string }[] = [
+      { x: 46,  z: -3.09, key: "btm01",    pct: "0.1%",  color: "#fb7185" },
+      { x: 126, z: -2.33, key: "btm1",     pct: "1%",    color: "#f87171" },
+      { x: 206, z: -1.96, key: "bottom5",  pct: "2.5%",  color: "#f87171" },
+      { x: 288, z: -1.28, key: "bottom10", pct: "10%",   color: "#fca5a5" },
+      { x: 384, z:  0.00, key: "median",   pct: "50%",   color: "#fde047" },
+      { x: 486, z:  1.28, key: "top10",    pct: "90%",   color: "#60a5fa" },
+      { x: 584, z:  1.96, key: "top5",     pct: "97.5%", color: "#93c5fd" }
+    ];
+    const zAtX = (x: number): number => {
+      if (x <= knots[0].x) return knots[0].z - (knots[0].x - x) * 0.015;
+      const last = knots[knots.length - 1];
+      if (x >= last.x) return last.z + (x - last.x) * 0.02;
+      for (let i = 0; i < knots.length - 1; i++) {
+        if (x >= knots[i].x && x <= knots[i + 1].x) {
+          const t = (x - knots[i].x) / (knots[i + 1].x - knots[i].x);
+          return knots[i].z + (knots[i + 1].z - knots[i].z) * t;
+        }
+      }
+      return 0;
+    };
+    const yAtZ = (z: number) => +(baseY - amp * Math.exp(-0.5 * z * z)).toFixed(2);
+    const pts: string[] = [];
+    for (let x = 14; x <= 626; x += 6) {
+      pts.push(`${x},${yAtZ(zAtX(x))}`);
+    }
+    const strokePath = `M ${pts[0]} L ${pts.slice(1).join(" L ")}`;
+    const fillPath = `M 14,${baseY} L ${pts.join(" L ")} L 626,${baseY} Z`;
+    const markers = knots.map(k => ({
+      ...k,
+      y: yAtZ(k.z)
+    }));
+    return { baseY, peakY, strokePath, fillPath, markers };
+  })();
+  readonly bellCurveFillPath = this.bellCurveGeometry.fillPath;
+  readonly bellCurveStrokePath = this.bellCurveGeometry.strokePath;
+  readonly bellCurveMarkers = this.bellCurveGeometry.markers;
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string } | null = null;
   private lastAnnualSeries: { ages: number[]; tfsa: number[]; rrsp: number[]; marg: number[]; taxes: number[] } | null = null;
@@ -1723,6 +1765,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                   }
                   if (n >= 1_000_000) return '$' + (n / 1_000_000).toFixed(0) + 'M';
                   if (n >= 1_000) return '$' + Math.round(n / 1_000) + 'k';
+                  if (n <= 0) return '$0';
                   return '$' + n;
                 }
               }
@@ -1987,6 +2030,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                   c.fillText(`${lowTxt} (Age ${liveLowAge})`, area.left - 8, yLowDraw);
                 }
                 c.restore();
+              }
+            }
+            // Always show $0 anchor at bottom of Y-axis when in Log Scale (log cannot plot 0 natively)
+            if (effectiveScale === 'logarithmic') {
+              const yZero = area.bottom;
+              const nearBottom = refs.some(r => Math.abs(yScale.getPixelForValue(r.val) - yZero) < 14);
+              if (!nearBottom) {
+                c.font = '600 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
+                c.textAlign = 'right';
+                c.fillStyle = '#a3a09a';
+                c.fillText('$0', area.left - 8, yZero);
               }
             }
             c.restore();
