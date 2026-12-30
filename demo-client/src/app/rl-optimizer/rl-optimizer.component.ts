@@ -121,6 +121,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetySliderActive: boolean = false;
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
+  chartVisualMode: 'lines' | 'heatmap' = 'lines';
   private currentDisplayedBands: FluidPreviewBands | null = null;
   private morphRafId: number | null = null;
   private sliderDebounceTimer: any = null;
@@ -1090,7 +1091,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           if (!cloud) return 0;
           const lifeHorizon = Math.max(1, Math.round((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)));
           const viewMaxYear = Math.min(cloud.maxYear, lifeHorizon);
-          const endIdx = (arr: number[] | undefined) => (arr && arr.length ? arr[Math.min(fullHorizonYear, arr.length - 1)] : 0);
+          const endIdx = (arr: number[] | undefined) => (arr && arr.length ? arr[Math.min(viewMaxYear, arr.length - 1)] : 0);
           const cands = [
             { life: res.mpcStats.avgLifespan, p50End: endIdx(cloud.mpcQuantiles.p50), p05End: endIdx(cloud.mpcQuantiles.p025 ?? cloud.mpcQuantiles.p10), q: cloud.mpcQuantiles },
             { life: res.rlStats.avgLifespan, p50End: endIdx(cloud.rlQuantiles.p50), p05End: endIdx(cloud.rlQuantiles.p025 ?? cloud.rlQuantiles.p10), q: cloud.rlQuantiles },
@@ -1235,6 +1236,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
+  toggleChartVisualMode(): void {
+    this.chartVisualMode = this.chartVisualMode === 'heatmap' ? 'lines' : 'heatmap';
+    try { localStorage.setItem('northrunway_chart_visual_mode_v1', this.chartVisualMode); } catch {}
+    this.renderBurndownChart();
+  }
+
   toggleSpaghetti(): void {
     this.showSpaghettiPaths = !this.showSpaghettiPaths;
     this.renderBurndownChart();
@@ -1340,7 +1347,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
       // Auto-pick the true winning strategy across MPC, RL, and Static:
       // Rank by (1) avgLifespan, (2) median wealth at horizon, (3) Bottom 5% safety floor (no arbitrary MPC bias)
-      const endIdx = (arr: number[] | undefined) => (arr && arr.length ? arr[Math.min(viewMaxYear, arr.length - 1)] : 0);
+      const endIdx = (arr: number[] | undefined) => (arr && arr.length ? arr[Math.min(fullHorizonYear, arr.length - 1)] : 0);
       const modelCandidates: { key: 'mpc' | 'rl' | 'deterministic'; label: string; life: number; p50End: number; p05End: number; q: any }[] = [
         { key: 'mpc', label: 'Dynamic MPC', life: this.result.mpcStats.avgLifespan, p50End: endIdx(cloud.mpcQuantiles.p50), p05End: endIdx(cloud.mpcQuantiles.p025 ?? cloud.mpcQuantiles.p10), q: cloud.mpcQuantiles },
         { key: 'rl', label: 'Stochastic RL', life: this.result.rlStats.avgLifespan, p50End: endIdx(cloud.rlQuantiles.p50), p05End: endIdx(cloud.rlQuantiles.p025 ?? cloud.rlQuantiles.p10), q: cloud.rlQuantiles },
@@ -1392,7 +1399,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const goalDefs = [
         { value: 3_000_000, title: `$3M @ ${findCrossAge(3_000_000).replace('Age ', '')}`, color: '#22d3ee' },
         { value: 5_000_000, title: `$5M @ ${findCrossAge(5_000_000).replace('Age ', '')}`, color: '#34d399' },
-        { value: 10_000_000, title: `$10M @ ${findCrossAge(10_000_000).replace('Age ', '')}`, color: '#a78bfa' }
+        { value: 10_000_000, title: `$10M @ ${findCrossAge(10_000_000).replace('Age ', '')}`, color: '#7c3aed' }
       ];
 
       // Fit Y-axis cleanly to the P97.5 peak within the displayed window
@@ -1404,13 +1411,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const clampBand = (arr: number[]) =>
         effectiveScale === 'logarithmic' ? arr.map(v => Math.max(500_000, v)) : arr;
 
+      const isHeat = this.chartVisualMode === 'heatmap';
       // 3-tier line thickness hierarchy: Median (3.2px solid) > P90/P10 (2.0px) > P97.5/P2.5 (1.0px)
       datasets.push({
         label: `Best (${bestModelLabel}) — Median`,
         data: clampBand(p50Line),
-        borderColor: '#3b82f6',
+        borderColor: isHeat ? 'rgba(255, 255, 255, 0.85)' : '#3b82f6',
         backgroundColor: 'transparent',
-        borderWidth: 3.2,
+        borderWidth: isHeat ? 1.8 : 3.2,
         tension: 0.35,
         pointRadius: 0,
         pointHoverRadius: 5,
@@ -1419,9 +1427,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       datasets.push({
         label: 'Top 10% (P90)',
         data: clampBand(q90),
-        borderColor: 'rgba(96, 165, 250, 0.78)',
+        borderColor: isHeat ? 'transparent' : 'rgba(96, 165, 250, 0.78)',
         borderDash: [4, 3],
-        borderWidth: 2.0,
+        borderWidth: isHeat ? 0 : 2.0,
         pointRadius: 0,
         pointHoverRadius: 4,
         fill: false,
@@ -1431,22 +1439,22 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       datasets.push({
         label: 'Bottom 10% (P10)',
         data: clampBand(q10),
-        borderColor: 'rgba(96, 165, 250, 0.78)',
-        backgroundColor: 'rgba(59, 130, 246, 0.14)',
+        borderColor: isHeat ? 'transparent' : 'rgba(96, 165, 250, 0.78)',
+        backgroundColor: isHeat ? 'transparent' : 'rgba(59, 130, 246, 0.14)',
         borderDash: [4, 3],
-        borderWidth: 2.0,
+        borderWidth: isHeat ? 0 : 2.0,
         pointRadius: 0,
         pointHoverRadius: 4,
-        fill: '-1',
+        fill: isHeat ? false : '-1',
         tension: 0.35,
         order: 6
       });
       datasets.push({
         label: 'Top 2.5% (P97.5)',
         data: clampBand(q975),
-        borderColor: `rgba(${bandRgb}, 0.36)`,
+        borderColor: isHeat ? 'transparent' : `rgba(${bandRgb}, 0.36)`,
         borderDash: [6, 5],
-        borderWidth: 1.0,
+        borderWidth: isHeat ? 0 : 1.0,
         pointRadius: 0,
         pointHoverRadius: 3,
         fill: false,
@@ -1456,13 +1464,13 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       datasets.push({
         label: 'Bottom 2.5% (P2.5)',
         data: clampBand(q025),
-        borderColor: `rgba(${bandRgb}, 0.36)`,
-        backgroundColor: `rgba(${bandRgb}, 0.08)`,
+        borderColor: isHeat ? 'transparent' : `rgba(${bandRgb}, 0.36)`,
+        backgroundColor: isHeat ? 'transparent' : `rgba(${bandRgb}, 0.08)`,
         borderDash: [6, 5],
-        borderWidth: 1.0,
+        borderWidth: isHeat ? 0 : 1.0,
         pointRadius: 0,
         pointHoverRadius: 3,
-        fill: '-1',
+        fill: isHeat ? false : '-1',
         tension: 0.35,
         order: 11
       });
@@ -1641,6 +1649,108 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           }
         },
         plugins: [{
+          id: 'densityHeatmapOverlay',
+          beforeDatasetsDraw: (chart: any) => {
+            if (this.chartVisualMode !== 'heatmap') return;
+            const xScale = chart.scales?.x;
+            const yScale = chart.scales?.y;
+            const area = chart.chartArea;
+            if (!xScale || !yScale || !area) return;
+            const ds = chart.data?.datasets || [];
+            if (ds.length < 5) return;
+            const p50Arr: number[] = ds[0].data || [];
+            const q90Arr: number[] = ds[1].data || [];
+            const q10Arr: number[] = ds[2].data || [];
+            const q975Arr: number[] = ds[3].data || [];
+            const q025Arr: number[] = ds[4].data || [];
+            const n = p50Arr.length;
+            if (n < 2) return;
+
+            const c = chart.ctx;
+            c.save();
+            c.beginPath();
+            c.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+            c.clip();
+
+            // Thermal / Plasma fintech color ramp: transparent -> indigo -> blue -> cyan -> amber -> bright gold
+            const heatColor = (d: number): string => {
+              const v = Math.max(0, Math.min(1, d));
+              if (v < 0.03) return 'rgba(0,0,0,0)';
+              const stops: [number, number, number, number, number][] = [
+                [0.00, 15,  23,  42,  0.00],
+                [0.18, 49,  46, 129,  0.34],
+                [0.40, 37,  99, 235,  0.58],
+                [0.64, 6,  182, 212,  0.76],
+                [0.84, 245, 158, 11,  0.88],
+                [1.00, 254, 240, 138, 0.96]
+              ];
+              let i = 0;
+              while (i < stops.length - 2 && v > stops[i + 1][0]) i++;
+              const [t0, r0, g0, b0, a0] = stops[i];
+              const [t1, r1, g1, b1, a1] = stops[i + 1];
+              const f = t1 > t0 ? (v - t0) / (t1 - t0) : 0;
+              const r = Math.round(r0 + (r1 - r0) * f);
+              const g = Math.round(g0 + (g1 - g0) * f);
+              const b = Math.round(b0 + (b1 - b0) * f);
+              const a = (a0 + (a1 - a0) * f).toFixed(3);
+              return `rgba(${r},${g},${b},${a})`;
+            };
+
+            const rows = 56;
+            const h = area.bottom - area.top;
+            const cellH = h / rows;
+            const colW = (area.right - area.left) / Math.max(1, n - 1);
+
+            for (let i = 0; i < n; i++) {
+              const xCenter = xScale.getPixelForValue(i);
+              const x0 = i === 0 ? area.left : xCenter - colW * 0.52;
+              const x1 = i === n - 1 ? area.right : xCenter + colW * 0.52;
+              const w = Math.max(1.5, x1 - x0);
+
+              const yMed = yScale.getPixelForValue(Number(p50Arr[i]) || 0);
+              const y90 = yScale.getPixelForValue(Number(q90Arr[i]) || 0);
+              const y10 = yScale.getPixelForValue(Number(q10Arr[i]) || 0);
+              const y975 = yScale.getPixelForValue(Number(q975Arr[i]) || 0);
+              const y025 = yScale.getPixelForValue(Number(q025Arr[i]) || 0);
+
+              // Asymmetric pixel-space std dev (upper & lower tails in screen coords; top is smaller y)
+              const sigUp = Math.max(6, Math.abs(yMed - y90) / 1.28, Math.abs(yMed - y975) / 1.96);
+              const sigDn = Math.max(6, Math.abs(y10 - yMed) / 1.28, Math.abs(y025 - yMed) / 1.96);
+
+              for (let r = 0; r < rows; r++) {
+                const yPy = area.top + (r + 0.5) * cellH;
+                const dy = yPy - yMed;
+                const sig = dy < 0 ? sigUp : sigDn;
+                const z = dy / sig;
+                if (Math.abs(z) > 2.6) continue;
+                const density = Math.exp(-0.5 * z * z);
+                c.fillStyle = heatColor(density);
+                c.fillRect(x0, area.top + r * cellH, w, cellH + 0.8);
+              }
+            }
+
+            // Compact density legend in top-right corner
+            const legW = 92;
+            const legH = 7;
+            const legX = area.right - legW - 10;
+            const legY = area.top + 8;
+            const grad = c.createLinearGradient(legX, 0, legX + legW, 0);
+            grad.addColorStop(0.0, 'rgba(49, 46, 129, 0.7)');
+            grad.addColorStop(0.35, 'rgba(37, 99, 235, 0.85)');
+            grad.addColorStop(0.65, 'rgba(6, 182, 212, 0.92)');
+            grad.addColorStop(0.85, 'rgba(245, 158, 11, 0.95)');
+            grad.addColorStop(1.0, 'rgba(254, 240, 138, 0.98)');
+            c.fillStyle = grad;
+            c.fillRect(legX, legY, legW, legH);
+            c.font = '600 9.5px "Roboto Mono", monospace';
+            c.fillStyle = 'rgba(232, 230, 227, 0.85)';
+            c.textAlign = 'left';
+            c.fillText('Low', legX, legY + 17);
+            c.textAlign = 'right';
+            c.fillText('High Density', legX + legW, legY + 17);
+            c.restore();
+          }
+        }, {
           id: 'goalLineYAxisLabels',
           afterDatasetsDraw(chart: any) {
             const yScale = chart.scales?.y;
@@ -1885,10 +1995,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       mVal = Math.max(0, mVal - cVal);
       const sum = Math.max(1, tVal + rVal + mVal + cVal);
       const segs = [
-        { label: 'TFSA', ticker: tTk, pct: Math.round((tVal / sum) * 100), color: '#3b82f6' },
+        { label: 'TFSA', ticker: tTk, pct: Math.round((tVal / sum) * 100), color: '#2563eb' },
         { label: 'RRSP', ticker: rTk, pct: Math.round((rVal / sum) * 100), color: '#a78bfa' },
-        { label: 'Non-Reg', ticker: mTk, pct: Math.round((mVal / sum) * 100), color: '#10b981' },
-        { label: 'CASH', ticker: 'CASH', pct: Math.round((cVal / sum) * 100), color: '#f59e0b' }
+        { label: 'Non-Reg', ticker: mTk, pct: Math.round((mVal / sum) * 100), color: '#059669' },
+        { label: 'CASH', ticker: 'CASH', pct: Math.round((cVal / sum) * 100), color: '#d97706' }
       ].filter(x => x.pct > 0);
       return segs;
     };
