@@ -1086,9 +1086,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             enabled: true,
             years: Math.max(1, Math.min(30, Number(this.inputData?.backToWorkYears) || 10)),
             annualIncome: Math.max(0, Number(String(this.inputData?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0),
-            triggerBalance: this.protectPrincipalP10 && (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) > 0
-              ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0)
-              : ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * 0.85,
+            triggerBalance: ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(this.inputData?.backToWorkCrashPct) || 20)) / 100),
             startAge: curAge
           }
         : undefined,

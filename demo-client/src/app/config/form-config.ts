@@ -22,6 +22,7 @@ export const FORM_CONFIG = {
     floorLockGuardrail: false,
     enableBackToWork: false,
     backToWorkYears: 10,
+    backToWorkCrashPct: 20,
     backToWorkIncome: 40000,
     maritalStatus: 'single',
     safetyMode: 'standard',

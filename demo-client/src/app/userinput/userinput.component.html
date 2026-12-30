@@ -68,7 +68,7 @@
       </div>
       <div class="col spend-col">
         <label for="amountPerYearNumber">
-          Total Spend
+          Annual Spend
           <span class="spend-mode-toggle">
             <button type="button" class="smt-btn" [class.active]="spendMode === 'amount'" (click)="setSpendMode('amount')">$</button>
             <button type="button" class="smt-btn" [class.active]="spendMode === 'pct'" (click)="setSpendMode('pct')">%</button>
@@ -82,16 +82,13 @@
       </div>
       <div class="spend-minmax-row" *ngIf="spendMode === 'pct'" style="display:flex; gap:8px; width:100%; margin-top:6px;">
         <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:#9a9790;">
-          Min $/yr
+          Min
           <input type="number" min="0" step="1000" [(ngModel)]="spendMinAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
         </label>
         <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:#9a9790;">
-          Max $/yr (0=&infin;)
+          Max
           <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
         </label>
-      </div>
-      <div class="spend-pct-hint" *ngIf="spendMode === 'pct'">
-        = ${{ userForm.get('amountPerYear')?.value | number:'1.0-0' }}/yr now &middot; scales with wealth (clamped Min&ndash;Max)
       </div>
     </div>
   </div>
@@ -336,11 +333,16 @@
         <input type="checkbox" formControlName="enableBackToWork" class="safety-checkbox">
         <span>Back-to-work fallback <span class="info-icon tooltip-left" data-tooltip="During the first N years of retirement, if a crash drops your real portfolio below your safety floor (or 85% of starting balance), automatically adds fallback work income until recovered.">i</span></span>
       </label>
-      <div class="safety-rule-row" *ngIf="userForm.value.enableBackToWork" style="margin-left:18px; margin-top:2px;">
+      <div class="safety-rule-row" *ngIf="userForm.value.enableBackToWork" style="margin-left:18px; margin-top:2px; flex-wrap:wrap; gap:5px;">
         <span class="safety-text">First</span>
-        <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:52px; text-align:center;">
-        <span class="safety-text">yrs, earn</span>
-        <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="width:104px;">
+        <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:46px; text-align:center;">
+        <span class="safety-text">yrs, drop</span>
+        <div class="safety-pct-wrap" style="width:56px;">
+          <input type="number" min="5" max="80" step="1" formControlName="backToWorkCrashPct" class="safety-input safety-pct-input">
+          <span class="safety-pct-suffix">%</span>
+        </div>
+        <span class="safety-text">earn</span>
+        <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="width:94px;">
       </div>
 
       <div class="life-event-headers" *ngIf="lifeEvents.length > 0">

@@ -66,6 +66,7 @@ export class UserInputComponent implements OnInit, OnDestroy {
     floorLockGuardrail: new FormControl(FORM_CONFIG.defaults.floorLockGuardrail),
     enableBackToWork: new FormControl(FORM_CONFIG.defaults.enableBackToWork),
     backToWorkYears: new FormControl(FORM_CONFIG.defaults.backToWorkYears),
+    backToWorkCrashPct: new FormControl(FORM_CONFIG.defaults.backToWorkCrashPct),
     backToWorkIncome: new FormControl(FORM_CONFIG.defaults.backToWorkIncome),
     maritalStatus: new FormControl(FORM_CONFIG.defaults.maritalStatus),
     safetyMode: new FormControl(FORM_CONFIG.defaults.safetyMode),
