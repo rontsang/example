@@ -4,6 +4,24 @@
       <span class="site-name" style="cursor: pointer;" (click)="openOptimizerHome()">NorthRunway</span>
     </div>
     <div class="actions">
+      <div class="theme-switcher-wrap">
+        <button type="button" class="theme-nav-btn" (click)="cycleTheme(-1)" title="Previous theme">&lsaquo;</button>
+        <button type="button" class="signin-btn theme-trigger-btn" (click)="toggleThemeMenu()" title="Choose theme">
+          <span class="theme-dot" [style.background]="activeThemeObj.accent"></span>
+          <span>{{ activeThemeObj.name }}</span>
+        </button>
+        <button type="button" class="theme-nav-btn" (click)="cycleTheme(1)" title="Next theme">&rsaquo;</button>
+        <div class="theme-dropdown" *ngIf="themeMenuOpen">
+          <button type="button" class="theme-option" *ngFor="let th of themes" [class.active]="th.id === activeThemeId" (click)="setTheme(th.id)">
+            <span class="theme-swatches">
+              <span class="sw" [style.background]="th.bg"></span>
+              <span class="sw" [style.background]="th.card"></span>
+              <span class="sw" [style.background]="th.accent"></span>
+            </span>
+            <span class="theme-opt-name">{{ th.name }}</span>
+          </button>
+        </div>
+      </div>
       <button type="button" class="signin-btn" [style.color]="currentView === 'model-comparisons' ? '#60a5fa' : null" [style.background]="currentView === 'model-comparisons' ? '#262421' : null" (click)="openModelComparisons()">Model Comparisons</button>
       <a href="https://rontsang.github.io/example/docs/" target="_blank" rel="noopener noreferrer" class="signin-btn" style="text-decoration: none; display: inline-flex; align-items: center;">Documentation</a>
       <a href="https://buymeacoffee.com/rontsang" target="_blank" rel="noopener noreferrer" class="signin-btn coffee-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">

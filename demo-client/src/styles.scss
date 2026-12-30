@@ -46,3 +46,80 @@ app-root {
 }
 
 
+
+/* ========================================= */
+/* NorthRunway 10 Curated Global Themes      */
+/* ========================================= */
+:root[data-theme="midnight"] { --nr-bg:#0b1120; --nr-card:#131c31; --nr-surface:#0f172a; --nr-border:#233252; --nr-text:#e2e8f0; --nr-muted:#94a3b8; --nr-accent:#38bdf8; }
+:root[data-theme="nord"]     { --nr-bg:#242933; --nr-card:#2e3440; --nr-surface:#272c36; --nr-border:#3f4758; --nr-text:#eceff4; --nr-muted:#aeb7c6; --nr-accent:#88c0d0; }
+:root[data-theme="forest"]   { --nr-bg:#0f1a14; --nr-card:#16261d; --nr-surface:#111f17; --nr-border:#253d30; --nr-text:#e6f4ec; --nr-muted:#97b5a4; --nr-accent:#34d399; }
+:root[data-theme="espresso"] { --nr-bg:#17120e; --nr-card:#231b15; --nr-surface:#1c1510; --nr-border:#3a2d22; --nr-text:#f3ebe2; --nr-muted:#b7a695; --nr-accent:#eab308; }
+:root[data-theme="tokyo"]    { --nr-bg:#131524; --nr-card:#1b1e33; --nr-surface:#16182b; --nr-border:#2d3252; --nr-text:#e0e7ff; --nr-muted:#9aa5ce; --nr-accent:#7aa2f7; }
+:root[data-theme="mono"]     { --nr-bg:#09090b; --nr-card:#141417; --nr-surface:#0e0e11; --nr-border:#27272a; --nr-text:#fafafa; --nr-muted:#a1a1aa; --nr-accent:#e4e4e7; }
+:root[data-theme="crimson"]  { --nr-bg:#181012; --nr-card:#24171a; --nr-surface:#1d1215; --nr-border:#3d242a; --nr-text:#f8e8ec; --nr-muted:#bda0a7; --nr-accent:#f43f5e; }
+:root[data-theme="amethyst"] { --nr-bg:#14101f; --nr-card:#1e182e; --nr-surface:#181326; --nr-border:#342a4f; --nr-text:#efeaff; --nr-muted:#aba0c7; --nr-accent:#a78bfa; }
+:root[data-theme="paper"]    { --nr-bg:#f5f2eb; --nr-card:#ffffff; --nr-surface:#faf8f3; --nr-border:#dfd9cc; --nr-text:#1c1b18; --nr-muted:#635e54; --nr-accent:#1d4ed8; }
+:root[data-theme="swiss"]    { --nr-bg:#f1f5f9; --nr-card:#ffffff; --nr-surface:#f8fafc; --nr-border:#cbd5e1; --nr-text:#0f172a; --nr-muted:#475569; --nr-accent:#0d9488; }
+
+:root[data-theme] body {
+  background-color: var(--nr-bg) !important;
+  color: var(--nr-text) !important;
+}
+:root[data-theme] .top-banner,
+:root[data-theme] .input-group,
+:root[data-theme] .overview-card,
+:root[data-theme] .unified-strategy-bar,
+:root[data-theme] .chart-box,
+:root[data-theme] .safety-slider-bar,
+:root[data-theme] .theme-dropdown {
+  background: var(--nr-card) !important;
+  border-color: var(--nr-border) !important;
+  color: var(--nr-text) !important;
+}
+:root[data-theme] .chart-readout-strip,
+:root[data-theme] .segmented-control,
+:root[data-theme] .nav-group,
+:root[data-theme] input,
+:root[data-theme] select {
+  background: var(--nr-surface) !important;
+  border-color: var(--nr-border) !important;
+  color: var(--nr-text) !important;
+}
+:root[data-theme] .group-title,
+:root[data-theme] .usb-kicker,
+:root[data-theme] .ssb-title {
+  color: var(--nr-accent) !important;
+}
+:root[data-theme] .segment-btn.active,
+:root[data-theme] .mini-tab.active,
+:root[data-theme] .smt-btn.active {
+  background: var(--nr-accent) !important;
+  border-color: var(--nr-accent) !important;
+  color: #0b0a09 !important;
+}
+:root[data-theme="paper"] .segment-btn.active,
+:root[data-theme="paper"] .mini-tab.active,
+:root[data-theme="paper"] .smt-btn.active,
+:root[data-theme="swiss"] .segment-btn.active,
+:root[data-theme="swiss"] .mini-tab.active,
+:root[data-theme="swiss"] .smt-btn.active {
+  color: #ffffff !important;
+}
+:root[data-theme="paper"] .ov-title,
+:root[data-theme="paper"] .usb-title,
+:root[data-theme="paper"] .site-name,
+:root[data-theme="paper"] .signin-btn,
+:root[data-theme="paper"] .readout-age,
+:root[data-theme="swiss"] .ov-title,
+:root[data-theme="swiss"] .usb-title,
+:root[data-theme="swiss"] .site-name,
+:root[data-theme="swiss"] .signin-btn,
+:root[data-theme="swiss"] .readout-age {
+  color: var(--nr-text) !important;
+}
+:root[data-theme="paper"] .ov-kicker,
+:root[data-theme="paper"] label,
+:root[data-theme="swiss"] .ov-kicker,
+:root[data-theme="swiss"] label {
+  color: var(--nr-muted) !important;
+}

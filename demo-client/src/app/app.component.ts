@@ -22,6 +22,21 @@ export class AppComponent implements OnInit {
 
   activeMobileView: 'input' | 'output' = 'input';
   currentView: string = 'rl-optimizer';
+  themeMenuOpen = false;
+  activeThemeId = 'default';
+  readonly themes: { id: string; name: string; bg: string; card: string; accent: string; light?: boolean }[] = [
+    { id: 'default', name: 'Default Charcoal', bg: '#161512', card: '#1e1c18', accent: '#3b82f6' },
+    { id: 'midnight', name: 'Midnight Bloomberg', bg: '#0b1120', card: '#131c31', accent: '#38bdf8' },
+    { id: 'nord', name: 'Nordic Frost', bg: '#242933', card: '#2e3440', accent: '#88c0d0' },
+    { id: 'forest', name: 'Forest Wealth', bg: '#0f1a14', card: '#16261d', accent: '#34d399' },
+    { id: 'espresso', name: 'Espresso Gold', bg: '#17120e', card: '#231b15', accent: '#eab308' },
+    { id: 'tokyo', name: 'Tokyo Night', bg: '#131524', card: '#1b1e33', accent: '#7aa2f7' },
+    { id: 'mono', name: 'OLED Monochrome', bg: '#09090b', card: '#141417', accent: '#e4e4e7' },
+    { id: 'crimson', name: 'Crimson Quant', bg: '#181012', card: '#24171a', accent: '#f43f5e' },
+    { id: 'amethyst', name: 'Royal Amethyst', bg: '#14101f', card: '#1e182e', accent: '#a78bfa' },
+    { id: 'paper', name: 'Paper Light (WSJ)', bg: '#f5f2eb', card: '#ffffff', accent: '#1d4ed8', light: true },
+    { id: 'swiss', name: 'Swiss Clean Light', bg: '#f1f5f9', card: '#ffffff', accent: '#0d9488', light: true }
+  ];
 
   private lastPixelRatio = window.devicePixelRatio;
 
@@ -51,9 +66,39 @@ export class AppComponent implements OnInit {
     this.sharedService.setCurrentView('rl-optimizer');
   }
 
+  get activeThemeObj() {
+    return this.themes.find(x => x.id === this.activeThemeId) || this.themes[0];
+  }
+
+  toggleThemeMenu(): void {
+    this.themeMenuOpen = !this.themeMenuOpen;
+  }
+
+  setTheme(id: string): void {
+    this.activeThemeId = id;
+    if (id === 'default') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', id);
+    }
+    try { localStorage.setItem('northrunway_theme_v1', id); } catch {}
+    this.themeMenuOpen = false;
+  }
+
+  cycleTheme(delta: number): void {
+    const idx = this.themes.findIndex(x => x.id === this.activeThemeId);
+    const next = (idx + delta + this.themes.length) % this.themes.length;
+    this.setTheme(this.themes[next].id);
+  }
+
 
   ngOnInit(): void {
-    console.log("got here")
+    try {
+      const savedTheme = localStorage.getItem('northrunway_theme_v1');
+      if (savedTheme && this.themes.some(x => x.id === savedTheme)) {
+        this.setTheme(savedTheme);
+      }
+    } catch {}
     this.sub = this.helloService.getServerMessage().subscribe({
       next: data => {
         this.content = data;
