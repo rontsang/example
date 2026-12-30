@@ -1584,6 +1584,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         effectiveScale === 'logarithmic' ? arr.map(v => Math.max(dynamicLogMin, v)) : arr;
 
       const isHeat = this.chartVisualMode === 'heatmap';
+      const showP10Dots = !isHeat || selTail.pct <= 10;
+      const showP025Dots = !isHeat || selTail.pct <= 2.5;
       // 3-tier line thickness hierarchy: Median (3.2px solid) > P90/P10 (2.0px) > P97.5/P2.5 (1.0px)
       datasets.push({
         label: `Best (${bestModelLabel}) — Median`,
@@ -1603,7 +1605,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         borderDash: [4, 3],
         borderWidth: isHeat ? 0 : 2.0,
         pointRadius: 0,
-        pointHoverRadius: 4,
+        pointHoverRadius: showP10Dots ? 4 : 0,
         fill: false,
         tension: 0.35,
         order: 5
@@ -1616,7 +1618,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         borderDash: [4, 3],
         borderWidth: isHeat ? 0 : 2.0,
         pointRadius: 0,
-        pointHoverRadius: 4,
+        pointHoverRadius: showP10Dots ? 4 : 0,
         fill: isHeat ? false : '-1',
         tension: 0.35,
         order: 6
@@ -1628,7 +1630,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         borderDash: [6, 5],
         borderWidth: isHeat ? 0 : 1.0,
         pointRadius: 0,
-        pointHoverRadius: 3,
+        pointHoverRadius: showP025Dots ? 3 : 0,
         fill: false,
         tension: 0.35,
         order: 10
@@ -1641,11 +1643,29 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         borderDash: [6, 5],
         borderWidth: isHeat ? 0 : 1.0,
         pointRadius: 0,
-        pointHoverRadius: 3,
+        pointHoverRadius: showP025Dots ? 3 : 0,
         fill: isHeat ? false : '-1',
         tension: 0.35,
         order: 11
       });
+
+      if (isHeat && selTail.pct !== 2.5 && selTail.pct !== 10) {
+        datasets.push({
+          label: `Bottom ${selTail.label}`,
+          data: clampBand(activeTailLine),
+          borderColor: 'transparent',
+          backgroundColor: 'transparent',
+          pointBackgroundColor: '#fbbf24',
+          pointBorderColor: '#141310',
+          pointBorderWidth: 1.5,
+          borderWidth: 0,
+          pointRadius: 0,
+          pointHoverRadius: 4.5,
+          fill: false,
+          tension: 0.35,
+          order: 12
+        });
+      }
 
       // Goal reference lines (labeled inline left-aligned against Y axis; hidden from legend)
       datasets.push(makeGoalLine('__goal__3M', 3_000_000, 'rgba(34, 211, 238, 0.70)'));
