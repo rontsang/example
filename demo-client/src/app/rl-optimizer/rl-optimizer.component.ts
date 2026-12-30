@@ -94,6 +94,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     { pct: 25, label: '25%', z: 0.674 }
   ];
   tailWorstIdx: number = 2;
+  mcRefiningActive = false;
+  mcRefiningCount = 0;
+  private mcRefineSeq = 0;
   liveGoalHitPct: number | null = null;
   liveBrokePct: number | null = null;
   liveLegacyVal: number | null = null;
@@ -326,6 +329,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         targetFutureAmount: Number(this.targetFutureAmount),
         targetEndYear: Number(this.targetEndYear),
         protectPrincipalP10: this.protectPrincipalP10,
+      enableTailRiskShield: !!this.inputData?.enableTailRiskShield && !(this.safetySliderActive && this.safetySliderVal <= 25),
       lifeEvents: Array.isArray(this.inputData?.lifeEvents) ? this.inputData.lifeEvents : [],
       enableSpendingSmile: !!this.inputData?.enableSpendingSmile,
       enableDividendStability: this.inputData?.enableDividendStability !== false,
@@ -1288,7 +1292,55 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.isTraining = false;
       setTimeout(() => {
         this.renderCharts();
+        this.runProgressiveMonteCarlo(++this.mcRefineSeq);
       }, 20);
+    }
+  }
+
+  private async runProgressiveMonteCarlo(seq: number): Promise<void> {
+    if (!this.inputData || !this.result?.densityCloud) return;
+    const tiers = [120, 200, 300, 420];
+    const getMetrics = (res: any) => {
+      const p50: number[] = res?.densityCloud?.mpcQuantiles?.p50 || res?.densityCloud?.rlQuantiles?.p50 || [];
+      const q025: number[] = res?.densityCloud?.mpcQuantiles?.p025 || res?.densityCloud?.rlQuantiles?.p025 || p50;
+      const endP50 = p50[p50.length - 1] || 0;
+      const minQ025 = q025.length ? Math.min(...q025) : 0;
+      return { endP50, minQ025 };
+    };
+    let prev = getMetrics(this.result);
+    this.mcRefiningActive = true;
+    for (const nPaths of tiers) {
+      await new Promise(r => setTimeout(r, 80));
+      if (seq !== this.mcRefineSeq || !this.inputData) {
+        this.mcRefiningActive = false;
+        return;
+      }
+      this.mcRefiningCount = nPaths;
+      try {
+        const cfg = this.getCurrentConfig();
+        cfg.evalRuns = nPaths;
+        const nextRes = await this.rlOptimizerService.trainAndEvaluate(this.inputData, cfg, undefined, this.selectedPathScenario);
+        if (seq !== this.mcRefineSeq) {
+          this.mcRefiningActive = false;
+          return;
+        }
+        const cur = getMetrics(nextRes);
+        const dP50 = prev.endP50 > 0 ? Math.abs(cur.endP50 - prev.endP50) / prev.endP50 : 1;
+        const dLow = prev.minQ025 > 0 ? Math.abs(cur.minQ025 - prev.minQ025) / prev.minQ025 : 1;
+        this.result = nextRes;
+        this.pathComparison = nextRes.pathComparison;
+        this.buildCombinedAnnualRows();
+        this.renderBurndownChart();
+        prev = cur;
+        if (dP50 < 0.01 && dLow < 0.01) {
+          break;
+        }
+      } catch {
+        break;
+      }
+    }
+    if (seq === this.mcRefineSeq) {
+      this.mcRefiningActive = false;
     }
   }
 

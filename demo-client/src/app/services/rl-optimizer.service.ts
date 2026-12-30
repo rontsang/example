@@ -1405,7 +1405,8 @@ export class RlOptimizerService {
       const path = marketPaths[r];
 
       const initCashWedge = (st: AccountState): { balance: number } | undefined => {
-        if (form?.enableTailRiskShield === false) return undefined;
+        const shieldOn = config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false);
+        if (!shieldOn) return undefined;
         const target = 2.0 * Math.max(0, st.postTaxAmountNeededPerYear - st.income);
         let bal = 0;
         const m = st.accounts[2];
@@ -1466,7 +1467,7 @@ export class RlOptimizerService {
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
             enableBuybackYield: form?.enableBuybackYield !== false,
-            enableTailRiskShield: form?.enableTailRiskShield !== false,
+            enableTailRiskShield: config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false),
             yearIndex: year,
             cashWedgeRef,
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: form?.protectPrincipalP10 && (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) > 0 ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * 0.85, startAge: Number(form?.currentAge) || 35 } : undefined
@@ -1508,7 +1509,7 @@ export class RlOptimizerService {
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
             enableBuybackYield: form?.enableBuybackYield !== false,
-            enableTailRiskShield: form?.enableTailRiskShield !== false,
+            enableTailRiskShield: config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false),
             yearIndex: year,
             cashWedgeRef,
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: form?.protectPrincipalP10 && (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) > 0 ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * 0.85, startAge: Number(form?.currentAge) || 35 } : undefined
@@ -1558,7 +1559,7 @@ export class RlOptimizerService {
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
             enableBuybackYield: form?.enableBuybackYield !== false,
-            enableTailRiskShield: form?.enableTailRiskShield !== false,
+            enableTailRiskShield: config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false),
             yearIndex: year,
 
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: form?.protectPrincipalP10 && (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) > 0 ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * 0.85, startAge: Number(form?.currentAge) || 35 } : undefined

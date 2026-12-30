@@ -91,6 +91,9 @@
             <span>Tail: <strong style="color:#fbbf24; font-family:'Roboto Mono', monospace;">{{ activeTailOption.label }}</strong></span>
             <input type="range" min="0" [max]="tailWorstOptions.length - 1" step="1" [ngModel]="tailWorstIdx" (ngModelChange)="onTailWorstChange($event)" style="width:82px; accent-color:#fbbf24; cursor:pointer;">
           </label>
+          <span *ngIf="mcRefiningActive" style="font-size:10.5px; color:#34d399; font-family:'Roboto Mono', monospace; margin-left:6px; white-space:nowrap;">
+            &#9679; MC: {{ mcRefiningCount }} paths
+          </span>
           <span style="margin-left:auto;">Display:</span>
           <button class="mini-tab" [class.active]="dollarMode === 'real'" (click)="toggleDollarMode()">
             {{ dollarMode === 'real' ? "Today's $" : 'Future $' }}
