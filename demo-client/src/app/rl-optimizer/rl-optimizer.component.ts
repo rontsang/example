@@ -40,6 +40,10 @@ import {
   LifeEvent,
   UnifiedOptimizerResult,
   optimizeUnifiedStrategy,
+  SafetySliderProfile,
+  FluidPreviewBands,
+  mapSafetySliderToProfile,
+  predictFluidSafetyCurve,
   evaluateCoupleIncomeSplitting,
   optimizeCppOasTiming,
   solveBackwardInductionSdp,
@@ -80,6 +84,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   protectPrincipalP10: boolean = true;
   plottedFloorPasses: boolean = true;
   plottedFloorRatioPct: number = 100;
+  xAxisMaxAge: number | null = null;
+  liveGoalHitPct: number | null = null;
+  liveBrokePct: number | null = null;
+  liveLegacyVal: number | null = null;
+  private readonly XAXIS_ZOOM_STORAGE_KEY = 'northrunway_xaxis_max_age_v1';
   jointRlRec: { withdrawalOrder: string; equityPct: number; bondPct: number } | null = null;
   plottedFloorMin: number = 0;
   safetyFloorAmount: number = 2000000;
@@ -108,7 +117,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   unifiedResult: UnifiedOptimizerResult | null = null;
   private userOverrodeBenefits: boolean = false;
   spendingRuleOverride: 'auto' | 'guyton_klinger' | 'crash_trim_10' | 'rigid' = 'auto';
-  hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; hold: string; draw: string } | null = null;
+  safetySliderVal: number = 50;
+  safetySliderActive: boolean = false;
+  safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
+  fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
+  private currentDisplayedBands: FluidPreviewBands | null = null;
+  private morphRafId: number | null = null;
+  private sliderDebounceTimer: any = null;
+  private sliderRefineSeq: number = 0;
+  hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string } | null = null;
   private lastAnnualSeries: { ages: number[]; tfsa: number[]; rrsp: number[]; marg: number[]; taxes: number[] } | null = null;
   private lastDensitySeries: { p50: number[]; q90: number[]; q10: number[]; q975: number[]; q025: number[] } | null = null;
@@ -173,6 +190,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   private loadSavedRlSettings(): void {
     try {
+      const savedZoom = localStorage.getItem(this.XAXIS_ZOOM_STORAGE_KEY);
+      if (savedZoom !== null && !isNaN(Number(savedZoom)) && Number(savedZoom) > 0) {
+        this.xAxisMaxAge = Math.round(Number(savedZoom));
+      }
       const raw = localStorage.getItem(this.RL_STORAGE_KEY);
       if (!raw) return;
       const s = JSON.parse(raw);
@@ -235,7 +256,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         protectPrincipalP10: this.protectPrincipalP10,
       lifeEvents: Array.isArray(this.inputData?.lifeEvents) ? this.inputData.lifeEvents : [],
       enableSpendingSmile: !!this.inputData?.enableSpendingSmile,
+      enableDividendStability: this.inputData?.enableDividendStability !== false,
+      enableBuybackYield: this.inputData?.enableBuybackYield !== false,
       forcedSpendingRule: this.spendingRuleOverride === 'auto' ? undefined : this.spendingRuleOverride,
+      maxVolatilityPct: this.safetySliderActive ? this.safetyProfile.maxVolPct : undefined,
+      maxDrawdownPct: this.safetySliderActive ? this.safetyProfile.maxDrawdownPct : undefined,
       floorLockAmount: (this.protectPrincipalP10 && this.inputData?.floorLockGuardrail) ? (Number(this.safetyFloorAmount) || 0) : 0,
         safetyFloorAmount: Number(this.safetyFloorAmount),
         safetyFloorWorstPct: Number(this.safetyFloorWorstPct),
@@ -326,6 +351,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.morphRafId !== null) { cancelAnimationFrame(this.morphRafId); this.morphRafId = null; }
+    if (this.sliderDebounceTimer) { clearTimeout(this.sliderDebounceTimer); this.sliderDebounceTimer = null; }
     this.subscription?.unsubscribe();
     this.burndownChart?.destroy();
     this.annualUseChart?.destroy();
@@ -432,6 +459,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     setTimeout(() => this.renderFrontierChart(), 0);
   }
 
+  fmtShort(amount: number): string {
+    const a = Number(amount) || 0;
+    const abs = Math.abs(a);
+    const sign = a < 0 ? '-' : '';
+    if (abs >= 1_000_000) { const m = abs / 1_000_000; const s = m >= 100 ? m.toFixed(1) : (Math.abs(m - Math.round(m)) < 0.005 ? String(Math.round(m)) : m.toFixed(2).replace(/0$/, '')); return `${sign}$${s}M`; }
+    if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(abs >= 100_000 ? 0 : 1)}k`;
+    return `${sign}$${Math.round(abs)}`;
+  }
+
   fmtDollars(amount: number, yearsFromNow: number = 0): number {
     if (this.dollarMode === 'real' && yearsFromNow > 0) {
       return toRealDollars(amount, yearsFromNow, 0.025);
@@ -445,6 +481,220 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.runNorthRunwayEngines();
     this.renderBurndownChart();
     this.renderAnnualUseChart();
+  }
+
+  onSafetySliderInput(val: number): void {
+    const s = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    this.safetySliderVal = s;
+    this.safetySliderActive = true;
+    this.safetyProfile = mapSafetySliderToProfile(s);
+    this.fluidSyncState = 'preview';
+    try {
+      localStorage.setItem('northrunway_safety_slider_v1', String(s));
+      localStorage.setItem('northrunway_safety_slider_active_v1', '1');
+    } catch {}
+
+    // Stage 1: Instant (<0.5ms) analytical prediction + 60fps smooth morph
+    if (this.inputData && this.burndownChart && this.burndownViewMode === 'density') {
+      const tfsa = Number(String(this.inputData.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      const rrsp = Number(String(this.inputData.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      const marg = Number(String(this.inputData.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      const spend = Number(String(this.inputData.amountPerYear ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      const inc = Number(String(this.inputData.income ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      const floorAmt = (this.protectPrincipalP10 && this.inputData?.floorLockGuardrail) ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
+      const predicted = predictFluidSafetyCurve({
+        initialTotal: tfsa + rrsp + marg,
+        annualSpend: spend,
+        otherIncome: inc,
+        currentAge: Number(this.currentAge) || 35,
+        lifeExpectancy: Number(this.lifeExpectancy) || 80,
+        safetyLevel: s,
+        dollarMode: this.dollarMode,
+        maritalStatus: this.inputData?.maritalStatus === 'married' ? 'married' : 'single',
+        cppStartAge: this.cppStartAge,
+        oasStartAge: this.oasStartAge,
+        enableSpendingSmile: !!this.inputData?.enableSpendingSmile,
+        lifeEvents: Array.isArray(this.inputData?.lifeEvents) ? this.inputData.lifeEvents : [],
+        floorLockAmount: floorAmt
+      });
+      this.morphBurndownBands(predicted, 110);
+    }
+
+    // Stage 2: Debounced exact Monte Carlo refinement + smooth morph into exact bands
+    if (this.sliderDebounceTimer) clearTimeout(this.sliderDebounceTimer);
+    const seq = ++this.sliderRefineSeq;
+    this.sliderDebounceTimer = setTimeout(() => {
+      this.refineSafetySliderExact(seq);
+    }, 220);
+  }
+
+  private syncLiveKpisFromBands(bands: { p50: number[]; q90: number[]; q10: number[]; q975: number[]; q025: number[] }): void {
+    if (!bands?.p50?.length) return;
+    const tgt = Math.max(0, Number(this.targetFutureAmount) || 0);
+    const gIdx = Math.max(0, Math.min(this.goalHorizonYears, bands.p50.length - 1));
+    if (tgt > 0) {
+      const pts: [number, number][] = [
+        [bands.q025[gIdx] ?? 0, 97.5],
+        [bands.q10[gIdx] ?? 0, 90],
+        [bands.p50[gIdx] ?? 0, 50],
+        [bands.q90[gIdx] ?? 0, 10],
+        [bands.q975[gIdx] ?? 0, 2.5]
+      ];
+      let prob = 50;
+      if (tgt <= pts[0][0]) prob = 99;
+      else if (tgt >= pts[pts.length - 1][0]) prob = 1;
+      else {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [v0, p0] = pts[i];
+          const [v1, p1] = pts[i + 1];
+          if (tgt >= v0 && tgt <= v1) {
+            const frac = v1 > v0 ? (tgt - v0) / (v1 - v0) : 0.5;
+            prob = p0 + (p1 - p0) * frac;
+            break;
+          }
+        }
+      }
+      this.liveGoalHitPct = Math.max(0, Math.min(100, Math.round(prob)));
+    }
+    const min025 = Math.min(...bands.q025);
+    const min10 = Math.min(...bands.q10);
+    const min50 = Math.min(...bands.p50);
+    if (min025 > 1000) this.liveBrokePct = 0;
+    else if (min10 > 1000) this.liveBrokePct = 2.5;
+    else if (min50 > 1000) this.liveBrokePct = 10;
+    else this.liveBrokePct = 50;
+    // Full-lifespan end balance (use exact lifeHorizon end if available, else last point)
+    this.liveLegacyVal = bands.p50[bands.p50.length - 1] ?? null;
+  }
+
+  private morphBurndownBands(target: FluidPreviewBands, durationMs: number): void {
+    if (!this.burndownChart) return;
+    const ds = this.burndownChart.data.datasets;
+    if (!ds || ds.length < 5) return;
+    const n = Math.min(ds[0].data.length, target.p50.length);
+    if (n < 2) return;
+
+    const from: FluidPreviewBands = this.currentDisplayedBands && this.currentDisplayedBands.p50.length >= n
+      ? {
+          p50: this.currentDisplayedBands.p50.slice(0, n),
+          q90: this.currentDisplayedBands.q90.slice(0, n),
+          q10: this.currentDisplayedBands.q10.slice(0, n),
+          q975: this.currentDisplayedBands.q975.slice(0, n),
+          q025: this.currentDisplayedBands.q025.slice(0, n)
+        }
+      : {
+          p50: target.p50.slice(0, n),
+          q90: target.q90.slice(0, n),
+          q10: target.q10.slice(0, n),
+          q975: target.q975.slice(0, n),
+          q025: target.q025.slice(0, n)
+        };
+
+    if (this.morphRafId !== null) {
+      cancelAnimationFrame(this.morphRafId);
+      this.morphRafId = null;
+    }
+
+    const startT = performance.now();
+    const isLog = this.densityYScale === 'logarithmic';
+    const clampArr = (arr: number[]) => (isLog ? arr.map(v => Math.max(500_000, v)) : arr);
+    const lerpArr = (a: number[], b: number[], t: number) => {
+      const res = new Array<number>(n);
+      for (let i = 0; i < n; i++) res[i] = Math.round(a[i] + (b[i] - a[i]) * t);
+      return res;
+    };
+
+    const step = (now: number) => {
+      if (!this.burndownChart) return;
+      const raw = durationMs <= 0 ? 1 : Math.min(1, (now - startT) / durationMs);
+      // Ease-out cubic for silky fluid deceleration
+      const ease = 1 - Math.pow(1 - raw, 3);
+      const curP50 = lerpArr(from.p50, target.p50, ease);
+      const curQ90 = lerpArr(from.q90, target.q90, ease);
+      const curQ10 = lerpArr(from.q10, target.q10, ease);
+      const curQ975 = lerpArr(from.q975, target.q975, ease);
+      const curQ025 = lerpArr(from.q025, target.q025, ease);
+
+      this.currentDisplayedBands = { p50: curP50, q90: curQ90, q10: curQ10, q975: curQ975, q025: curQ025 };
+      this.lastDensitySeries = this.currentDisplayedBands;
+
+      ds[0].data = clampArr(curP50);
+      ds[1].data = clampArr(curQ90);
+      ds[2].data = clampArr(curQ10);
+      ds[3].data = clampArr(curQ975);
+      ds[4].data = clampArr(curQ025);
+
+      // Update goal-crossing subtitle smoothly
+      const findCross = (g: number) => {
+        const ix = curP50.findIndex(v => v >= g);
+        return ix === -1 ? `>${this.lifeExpectancy}` : `${this.currentAge + ix}`;
+      };
+      const floorAmt = Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+      const sub = (this.protectPrincipalP10 && floorAmt > 0 ? `Floor ${floorAmt >= 1_000_000 ? (floorAmt / 1_000_000).toFixed(floorAmt % 1_000_000 === 0 ? 0 : 1) + 'M' : Math.round(floorAmt / 1000) + 'k'} · ` : '') +
+        `$3M @ ${findCross(3_000_000)} · $5M @ ${findCross(5_000_000)} · $10M @ ${findCross(10_000_000)}`;
+      const titleOpts = (this.burndownChart.options?.plugins as any)?.title;
+      if (titleOpts && Array.isArray(titleOpts.text) && titleOpts.text.length >= 2) {
+        titleOpts.text[1] = sub;
+      }
+
+      this.burndownChart.update('none');
+      const curAgeIdx = this.hoveredYearReadout ? Math.max(0, this.hoveredYearReadout.age - this.currentAge) : Math.min(5, n - 1);
+      this.updateHoveredYearReadout(curAgeIdx);
+      this.syncLiveKpisFromBands(this.currentDisplayedBands);
+
+      if (raw < 1) {
+        this.morphRafId = requestAnimationFrame(step);
+      } else {
+        this.morphRafId = null;
+      }
+    };
+    this.morphRafId = requestAnimationFrame(step);
+  }
+
+  private async refineSafetySliderExact(seq: number): Promise<void> {
+    if (!this.inputData || seq !== this.sliderRefineSeq) return;
+    this.fluidSyncState = 'refining';
+    // Yield one frame so the "Refining..." pill paints cleanly
+    await new Promise(r => setTimeout(r, 16));
+    if (seq !== this.sliderRefineSeq) return;
+
+    this.runNorthRunwayEngines();
+    const cfg = this.getCurrentConfig();
+    cfg.evalRuns = Math.min(56, Math.max(40, cfg.evalRuns));
+    try {
+      const evalResult = await this.rlOptimizerService.trainAndEvaluate(
+        this.inputData,
+        cfg,
+        undefined,
+        this.selectedPathScenario
+      );
+      if (seq !== this.sliderRefineSeq) return;
+      this.result = evalResult;
+      this.pathComparison = evalResult.pathComparison;
+      this.buildCombinedAnnualRows();
+
+      const cloud = evalResult.densityCloud;
+      const lifeHorizon = Math.max(1, Math.round((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)));
+      const viewMaxYear = Math.min(cloud.maxYear, lifeHorizon);
+      const sliceY = (arr: number[]) =>
+        arr.slice(0, viewMaxYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+      // Pick true winning model quantiles
+      const q = evalResult.mpcStats.avgLifespan >= evalResult.rlStats.avgLifespan ? cloud.mpcQuantiles : cloud.rlQuantiles;
+      const exactBands: FluidPreviewBands = {
+        p50: sliceY(q.p50),
+        q90: sliceY(q.p90),
+        q10: sliceY(q.p10),
+        q975: sliceY(q.p975 ?? q.p90),
+        q025: sliceY(q.p025 ?? q.p10)
+      };
+      // Smoothly morph from instant preview directly into exact Monte Carlo simulation!
+      this.morphBurndownBands(exactBands, 380);
+      this.renderAnnualUseChart();
+      this.fluidSyncState = 'exact';
+    } catch (err) {
+      console.error('Fluid safety refine failed:', err);
+      this.fluidSyncState = 'exact';
+    }
   }
 
   toggleDollarMode(): void {
@@ -524,6 +774,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       safetyRules: activeSafetyRules,
       lifeEvents,
       enableSpendingSmile: !!this.inputData?.enableSpendingSmile,
+      enableDividendStability: this.inputData?.enableDividendStability !== false,
+      enableBuybackYield: this.inputData?.enableBuybackYield !== false,
+      forcedSpendingRule: this.spendingRuleOverride === 'auto' ? undefined : this.spendingRuleOverride,
+      maxVolatilityPct: this.safetySliderActive ? this.safetyProfile.maxVolPct : undefined,
+      maxDrawdownPct: this.safetySliderActive ? this.safetyProfile.maxDrawdownPct : undefined,
       numPaths: 42
     });
     if (this.assetLocationMode === 'vanguard_etf' && this.unifiedResult?.winner?.genome) {
@@ -835,7 +1090,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           if (!cloud) return 0;
           const lifeHorizon = Math.max(1, Math.round((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)));
           const viewMaxYear = Math.min(cloud.maxYear, lifeHorizon);
-          const endIdx = (arr: number[] | undefined) => (arr && arr.length ? arr[Math.min(viewMaxYear, arr.length - 1)] : 0);
+          const endIdx = (arr: number[] | undefined) => (arr && arr.length ? arr[Math.min(fullHorizonYear, arr.length - 1)] : 0);
           const cands = [
             { life: res.mpcStats.avgLifespan, p50End: endIdx(cloud.mpcQuantiles.p50), p05End: endIdx(cloud.mpcQuantiles.p025 ?? cloud.mpcQuantiles.p10), q: cloud.mpcQuantiles },
             { life: res.rlStats.avgLifespan, p50End: endIdx(cloud.rlQuantiles.p50), p05End: endIdx(cloud.rlQuantiles.p025 ?? cloud.rlQuantiles.p10), q: cloud.rlQuantiles },
@@ -862,7 +1117,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           return Number.isFinite(minVal) ? minVal : 0;
         };
         let bestMin = evalMinPlotted(chosenEval);
-        if (bestMin < activeFloorAmt - 1) {
+        if (!this.safetySliderActive && bestMin < activeFloorAmt - 1) {
           const initKey = `${this.tfsaEtf}_${this.rrspEtf}_${this.margEtf}`;
           const conservativeLadder: [VanguardTicker, VanguardTicker, VanguardTicker, string][] = [
             ['VGRO', 'VOO', 'HXS', '80/20 Tax-Alpha (VGRO / VOO-RRSP / HXS)'],
@@ -905,6 +1160,16 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               this.unifiedResult.winner.genome.rrspEtf = bestChoice.r;
               this.unifiedResult.winner.genome.margEtf = bestChoice.m;
               this.unifiedResult.winner.genome.label = bestChoice.lbl;
+              if (bestChoice.r !== 'VOO') {
+                this.unifiedResult.winner.avgFwtSaved = 0;
+              }
+              if (Array.isArray(this.unifiedResult.winner.yearlyPlan)) {
+                for (const yr of this.unifiedResult.winner.yearlyPlan) {
+                  yr.tfsaEtf = bestChoice.t;
+                  yr.rrspEtf = bestChoice.r;
+                  yr.margEtf = bestChoice.m;
+                }
+              }
               if (Array.isArray(this.unifiedResult.winner.summaryBadges)) {
                 this.unifiedResult.winner.summaryBadges = this.unifiedResult.winner.summaryBadges.filter((b: string) => {
                   if (bestChoice!.r !== 'VOO' && b.includes('VOO')) return false;
@@ -950,6 +1215,23 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   toggleDensityScale(): void {
     this.densityYScale = this.densityYScale === 'linear' ? 'logarithmic' : 'linear';
+    this.saveRlSettings();
+    this.renderBurndownChart();
+  }
+
+  get effectiveXAxisMaxAge(): number {
+    const minA = (Number(this.currentAge) || 35) + 2;
+    const maxA = Math.max(minA, Number(this.lifeExpectancy) || 80);
+    const raw = this.xAxisMaxAge !== null ? this.xAxisMaxAge : maxA;
+    return Math.max(minA, Math.min(maxA, Math.round(raw)));
+  }
+
+  onXAxisMaxAgeChange(val: number): void {
+    const minA = (Number(this.currentAge) || 35) + 2;
+    const maxA = Math.max(minA, Number(this.lifeExpectancy) || 80);
+    const clamped = Math.max(minA, Math.min(maxA, Math.round(Number(val) || maxA)));
+    this.xAxisMaxAge = clamped;
+    try { localStorage.setItem(this.XAXIS_ZOOM_STORAGE_KEY, String(clamped)); } catch {}
     this.renderBurndownChart();
   }
 
@@ -1045,7 +1327,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       // Focus X-axis on Target Horizon (+10 yrs) by default when portfolios last 80-100 yrs,
       // or show full horizon if user toggles 'Full Horizon'
       const lifeHorizon = Math.max(1, Math.round((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)));
-      const viewMaxYear = Math.min(cloud.maxYear, lifeHorizon);
+      const zoomHorizon = Math.max(2, Math.round(this.effectiveXAxisMaxAge - (Number(this.currentAge) || 35)));
+      const fullHorizonYear = Math.min(cloud.maxYear, lifeHorizon);
+      const viewMaxYear = Math.min(fullHorizonYear, zoomHorizon);
 
       const sliceY = (arr: number[]) =>
         arr.slice(0, viewMaxYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
@@ -1093,8 +1377,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const p50Line = sliceY(activeQ.p50);
 
       // Helper: find the exact age when the Median (P50) curve first crosses each goal
+      const sliceFull = (arr: number[]) =>
+        (arr || []).slice(0, fullHorizonYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+      const fullP50 = sliceFull(activeQ.p50);
+      const fullQ90 = sliceFull(activeQ.p90);
+      const fullQ10 = sliceFull(activeQ.p10 ?? activeQ.p50);
+      const fullQ975 = sliceFull(activeQ.p975 ?? activeQ.p90);
+      const fullQ025 = sliceFull(activeQ.p025 ?? activeQ.p10 ?? activeQ.p50);
       const findCrossAge = (goalVal: number): string => {
-        const idx = p50Line.findIndex(v => v >= goalVal);
+        const idx = fullP50.findIndex(v => v >= goalVal);
         if (idx === -1) return `>${this.lifeExpectancy}`;
         return `Age ${this.currentAge + idx}`;
       };
@@ -1106,11 +1397,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
       // Fit Y-axis cleanly to the P97.5 peak within the displayed window
       const initBal = p50Line[0] || 1000000;
-      const peakP90 = Math.max(...q975, ...q90, ...p50Line, initBal * 1.2, 10_500_000);
+      const peakP90 = Math.max(...q90, ...p50Line, initBal * 1.2, 10_500_000);
       const yMaxCap = Math.round(peakP90 * 1.12);
-      const autoLog = peakP90 > 10_000_000;
-      const effectiveScale = autoLog ? 'logarithmic' : 'linear';
-      this.densityYScale = effectiveScale;
+      const effectiveScale = this.densityYScale;
 
       const clampBand = (arr: number[]) =>
         effectiveScale === 'logarithmic' ? arr.map(v => Math.max(500_000, v)) : arr;
@@ -1219,12 +1508,20 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       }
 
       this.lastDensitySeries = { p50: p50Line, q90, q10, q975, q025 };
+      this.syncLiveKpisFromBands({
+        p50: (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
+        q90: (activeQ.p90 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
+        q10: (activeQ.p10 || activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
+        q975: (activeQ.p975 || activeQ.p90 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
+        q025: (activeQ.p025 || activeQ.p10 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v))
+      });
+      this.currentDisplayedBands = { p50: [...p50Line], q90: [...q90], q10: [...q10], q975: [...q975], q025: [...q025] };
       const plottedFloorAmt = Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0;
       const worstPct = Math.max(1, Math.min(50, Number(this.safetyFloorWorstPct) || 10));
-      if (this.protectPrincipalP10 && plottedFloorAmt > 0 && p50Line.length > 0) {
-        const floorCurve = p50Line.map((p50Val, i) => {
-          const v025 = q025[i] ?? p50Val;
-          const v10 = q10[i] ?? p50Val;
+      if (this.protectPrincipalP10 && plottedFloorAmt > 0 && fullP50.length > 0) {
+        const floorCurve = fullP50.map((p50Val, i) => {
+          const v025 = fullQ025[i] ?? p50Val;
+          const v10 = fullQ10[i] ?? p50Val;
           if (worstPct <= 2.5) return v025;
           if (worstPct <= 10) {
             const t = (worstPct - 2.5) / 7.5;
@@ -1245,6 +1542,18 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const defaultIdx = Math.min(Math.max(0, this.targetEndYear - this.currentCalendarYear), Math.max(0, p50Line.length - 1));
       this.updateHoveredYearReadout(defaultIdx);
 
+      const showFloorLine = this.protectPrincipalP10 && floorAmt > 0;
+      const fullLifeMed: number[] = (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+      let lowestDrawdownVal = Infinity;
+      let lowestDrawdownIdx = 0;
+      for (let i = 0; i < q025.length; i++) {
+        const v = Number(q025[i]);
+        if (Number.isFinite(v) && v < lowestDrawdownVal) {
+          lowestDrawdownVal = v;
+          lowestDrawdownIdx = i;
+        }
+      }
+      const lowestDrawdownAge = this.currentAge + lowestDrawdownIdx;
       this.burndownChart = new Chart(ctx, {
         type: 'line',
         data: { labels, datasets },
@@ -1269,20 +1578,33 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             title: {
               display: true,
               color: '#ffffff',
-              text: [
-                `${bestModelLabel} — Median & 95% Band`,
-                (this.protectPrincipalP10 && floorAmt > 0 ? `Floor $${floorAmt >= 1_000_000 ? (floorAmt / 1_000_000).toFixed(floorAmt % 1_000_000 === 0 ? 0 : 1) + 'M' : Math.round(floorAmt / 1000) + 'k'} · ` : '') + goalDefs.map(g => g.title).join(' · ')
-              ],
+              text: `${bestModelLabel} - Median & 95% Band`,
               font: { size: 12 }
             }
           },
           scales: {
             x: {
-              ticks: { color: '#a3a09a', maxTicksLimit: 12 },
+              ticks: { color: '#a3a09a', maxTicksLimit: 10, autoSkip: true },
+              afterBuildTicks(axis: any) {
+                const lastIdx = labels.length - 1;
+                if (lastIdx > 0 && Array.isArray(axis.ticks) && axis.ticks.length > 0) {
+                  const lastTickVal = axis.ticks[axis.ticks.length - 1]?.value;
+                  if (lastTickVal !== lastIdx) {
+                    if (lastIdx - Number(lastTickVal) <= 1 && axis.ticks.length > 1) {
+                      axis.ticks[axis.ticks.length - 1] = { value: lastIdx };
+                    } else {
+                      axis.ticks.push({ value: lastIdx });
+                    }
+                  }
+                }
+              },
               grid: { color: 'rgba(255, 255, 255, 0.06)' }
             },
             y: {
               type: effectiveScale,
+              afterFit(axis: any) {
+                axis.width = Math.max(axis.width, 132);
+              },
               beginAtZero: effectiveScale === 'linear',
               max: effectiveScale === 'linear' ? yMaxCap : undefined,
               title: {
@@ -1303,6 +1625,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 autoSkip: true, maxTicksLimit: 10,
                 callback: (val: any) => {
                   const n = Number(val);
+                  const refVals = [3_000_000, 5_000_000, 10_000_000];
+                  if (showFloorLine && floorAmt > 0) refVals.push(floorAmt);
+                  if (refVals.some(rv => Math.abs(n - rv) <= rv * 0.03)) return '';
                   if (effectiveScale === 'logarithmic') {
                     const cleanTicks = [500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
                     if (!cleanTicks.some(t => Math.abs(n - t) <= t * 0.02)) return '';
@@ -1314,7 +1639,87 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               }
             }
           }
-        }
+        },
+        plugins: [{
+          id: 'goalLineYAxisLabels',
+          afterDatasetsDraw(chart: any) {
+            const yScale = chart.scales?.y;
+            const area = chart.chartArea;
+            if (!yScale || !area) return;
+            const c = chart.ctx;
+            const dsList: any[] = chart.data?.datasets || [];
+            const medDs = dsList.find((d: any) => typeof d?.label === 'string' && d.label.includes('Median'));
+            const btmDs = dsList.find((d: any) => typeof d?.label === 'string' && d.label.includes('Bottom 2.5%'));
+            const liveMed: number[] = Array.isArray(medDs?.data) ? medDs.data : p50Line;
+            const liveBtm: number[] = Array.isArray(btmDs?.data) ? btmDs.data : q025;
+            const startAge = Number(chart.data?.labels?.[0]?.replace(/[^0-9]/g, '')) || 34;
+            const liveCrossAge = (goalVal: number): string => {
+              const medSrc = fullLifeMed.length >= liveMed.length ? fullLifeMed : liveMed;
+              const idx = medSrc.findIndex((v: any) => Number(v) >= goalVal);
+              return idx === -1 ? 'N/A' : `Age ${startAge + idx}`;
+            };
+            let liveLowVal = Infinity;
+            let liveLowIdx = 0;
+            for (let i = 0; i < liveBtm.length; i++) {
+              const v = Number(liveBtm[i]);
+              if (Number.isFinite(v) && v > 0 && v < liveLowVal) {
+                liveLowVal = v;
+                liveLowIdx = i;
+              }
+            }
+            const liveLowAge = startAge + liveLowIdx;
+            const refs: { val: number; yText: string; color: string }[] = [
+              { val: 3_000_000, yText: `$3M (${liveCrossAge(3_000_000)})`, color: '#22d3ee' },
+              { val: 5_000_000, yText: `$5M (${liveCrossAge(5_000_000)})`, color: '#34d399' },
+              { val: 10_000_000, yText: `$10M (${liveCrossAge(10_000_000)})`, color: '#a78bfa' }
+            ];
+            if (showFloorLine && floorAmt > 0) {
+              const fTxt = floorAmt >= 1_000_000
+                ? `$${(floorAmt / 1_000_000).toFixed(floorAmt % 1_000_000 === 0 ? 0 : 1)}M`
+                : `$${Math.round(floorAmt / 1000)}k`;
+              refs.push({ val: floorAmt, yText: `${fTxt} (Floor)`, color: '#f87171' });
+            }
+            c.save();
+            c.textBaseline = 'middle';
+            c.textAlign = 'right';
+            c.font = '600 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
+            for (const r of refs) {
+              const yPx = yScale.getPixelForValue(r.val);
+              if (!Number.isFinite(yPx) || yPx < area.top - 2 || yPx > area.bottom + 2) continue;
+              const yDraw = Math.max(area.top + 7, Math.min(area.bottom - 7, yPx));
+              c.fillStyle = r.color;
+              c.fillText(r.yText, area.left - 8, yDraw);
+            }
+            if (Number.isFinite(liveLowVal) && liveLowVal > 0) {
+              const clampedLow = effectiveScale === 'logarithmic' ? Math.max(500_000, liveLowVal) : liveLowVal;
+              const yLow = yScale.getPixelForValue(clampedLow);
+              if (Number.isFinite(yLow) && yLow >= area.top - 2 && yLow <= area.bottom + 2) {
+                const yLowDraw = Math.max(area.top + 7, Math.min(area.bottom - 7, yLow));
+                c.save();
+                c.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+                c.lineWidth = 1.25;
+                c.setLineDash([4, 4]);
+                c.beginPath();
+                c.moveTo(area.left, yLow);
+                c.lineTo(area.right, yLow);
+                c.stroke();
+                c.setLineDash([]);
+                const lowTxt = liveLowVal >= 1_000_000
+                  ? `$${(liveLowVal / 1_000_000).toFixed(1)}M`
+                  : `$${Math.round(liveLowVal / 1000)}k`;
+                const collides = refs.some(r => Math.abs(yScale.getPixelForValue(r.val) - yLowDraw) < 14);
+                if (!collides) {
+                  c.font = '600 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
+                  c.textAlign = 'right';
+                  c.fillStyle = '#fbbf24';
+                  c.fillText(`${lowTxt} (Age ${liveLowAge})`, area.left - 8, yLowDraw);
+                }
+                c.restore();
+              }
+            }
+            c.restore();
+          }
+        }]
       });
       return;
     }
@@ -1471,6 +1876,22 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     };
     const ageAt = this.currentAge + idx;
     const simYr = this.unifiedResult?.winner?.yearlyPlan?.[idx];
+    const buildHoldingsBar = (tTk: string, rTk: string, mTk: string, wedgeVal: number) => {
+      const stepRow = this.pathComparison?.rlTrajectory?.steps?.[idx] || this.pathComparison?.mpcTrajectory?.steps?.[idx];
+      let tVal = stepRow ? Math.max(0, Number(stepRow.endTfsa) || 0) : Math.max(0, Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+      let rVal = stepRow ? Math.max(0, Number(stepRow.endRrsp) || 0) : Math.max(0, Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+      let mVal = stepRow ? Math.max(0, Number(stepRow.endMarg) || 0) : Math.max(0, Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+      const cVal = Math.max(0, Math.min(mVal, wedgeVal));
+      mVal = Math.max(0, mVal - cVal);
+      const sum = Math.max(1, tVal + rVal + mVal + cVal);
+      const segs = [
+        { label: 'TFSA', ticker: tTk, pct: Math.round((tVal / sum) * 100), color: '#3b82f6' },
+        { label: 'RRSP', ticker: rTk, pct: Math.round((rVal / sum) * 100), color: '#a78bfa' },
+        { label: 'Non-Reg', ticker: mTk, pct: Math.round((mVal / sum) * 100), color: '#10b981' },
+        { label: 'CASH', ticker: 'CASH', pct: Math.round((cVal / sum) * 100), color: '#f59e0b' }
+      ].filter(x => x.pct > 0);
+      return segs;
+    };
     if (simYr) {
       const wedgeDisp = this.dollarMode === 'real' && idx > 0 ? toRealDollars(simYr.cashWedgeTarget, idx, 0.025) : simYr.cashWedgeTarget; const wedgeStr = wedgeDisp > 5000 ? ` + ${Math.round(wedgeDisp / 1000)}k CASH` : '';
       this.hoveredYearReadout = {
@@ -1480,8 +1901,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         bottom10: fmtVal(q10[idx]),
         top5: fmtVal(q975[idx]),
         bottom5: fmtVal(q025[idx]),
-        hold: `TFSA ${simYr.tfsaEtf} • RRSP ${simYr.rrspEtf} • Non-Reg ${simYr.margEtf}${wedgeStr}`,
-        draw: simYr.drawOrderNote
+        hold: (() => {
+          const floorNow = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
+          const baseHold = `TFSA ${simYr.tfsaEtf} / RRSP ${simYr.rrspEtf} / Non-Reg ${simYr.margEtf}${wedgeStr}`;
+          const alreadyMaxGrowth = simYr.tfsaEtf === 'VFV' && simYr.rrspEtf === 'VOO';
+          if (floorNow > 0 && !alreadyMaxGrowth && (q10[idx] ?? 0) >= floorNow * 2.5) {
+            return `${baseHold} ? Surplus (${((q10[idx] ?? 0) / floorNow).toFixed(1)}x floor): 100% Eq OK`;
+          }
+          return baseHold;
+        })(),
+        draw: simYr.drawOrderNote,
+        holdingsBar: buildHoldingsBar(simYr.tfsaEtf, simYr.rrspEtf, simYr.margEtf, wedgeDisp)
       };
       return;
     }
@@ -1500,7 +1930,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       top5: fmtVal(q975[idx]),
       bottom5: fmtVal(q025[idx]),
       hold,
-      draw
+      draw,
+      holdingsBar: buildHoldingsBar(this.tfsaEtf, this.rrspEtf, this.margEtf, 0)
     };
   }
 
