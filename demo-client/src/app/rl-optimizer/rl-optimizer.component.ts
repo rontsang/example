@@ -1866,10 +1866,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 const dy = yPlot - yM;
                 const sig = dy < 0 ? sUp : sDn;
                 const z = dy / sig;
-                if (Math.abs(z) > 3.35) continue;
-                // Power-stretched Gaussian so 1% & 0.1% tails remain clearly visible
-                const rawG = Math.exp(-0.5 * z * z);
-                const d = Math.pow(rawG, 0.72);
+                const zMaxDn = selTail.z;
+                const zMaxUp = Math.max(selTail.z, 1.96);
+                if (z > zMaxDn || z < -zMaxUp) continue;
+                const zNorm = z >= 0 ? (z / Math.max(0.5, zMaxDn)) : (-z / Math.max(0.5, zMaxUp));
+                const rawG = Math.exp(-2.6 * zNorm * zNorm);
+                const d = Math.pow(rawG, 0.80);
                 const lutIdx = Math.min(255, Math.max(0, Math.round(d * 255)));
                 const pIdx = (by * bufW + bx) * 4;
                 data[pIdx] = lutR[lutIdx];
@@ -1906,7 +1908,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             c.font = '600 9.5px "Roboto Mono", monospace';
             c.fillStyle = 'rgba(251, 113, 133, 0.92)';
             c.textAlign = 'right';
-            c.fillText('0.1% tail', area.right - 6, lastP01Y);
+            c.fillText(`${selTail.label} tail`, area.right - 6, lastP01Y);
 
             // Compact percentile (%) legend in top-right corner
             const legW = 176;
@@ -1936,13 +1938,42 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             grad.addColorStop(1.00, 'rgba(254, 240, 138, 1.00)');
             c.fillStyle = grad;
             c.fillRect(legX, legY, legW, legH);
-            const pctTicks: { label: string; t: number; align: CanvasTextAlign }[] = [
-              { label: '0.1%', t: 0.00, align: 'left' },
-              { label: '1%',   t: 0.19, align: 'center' },
-              { label: '2.5%', t: 0.36, align: 'center' },
-              { label: '10%',  t: 0.60, align: 'center' },
-              { label: '50%',  t: 1.00, align: 'right' }
-            ];
+            const pctTicks: { label: string; t: number; align: CanvasTextAlign }[] = (() => {
+              if (selTail.pct <= 0.1) return [
+                { label: '0.1%', t: 0.00, align: 'left' as CanvasTextAlign },
+                { label: '1%',   t: 0.22, align: 'center' as CanvasTextAlign },
+                { label: '2.5%', t: 0.40, align: 'center' as CanvasTextAlign },
+                { label: '10%',  t: 0.64, align: 'center' as CanvasTextAlign },
+                { label: '50%',  t: 1.00, align: 'right' as CanvasTextAlign }
+              ];
+              if (selTail.pct <= 1) return [
+                { label: '1%',   t: 0.00, align: 'left' as CanvasTextAlign },
+                { label: '2.5%', t: 0.25, align: 'center' as CanvasTextAlign },
+                { label: '10%',  t: 0.56, align: 'center' as CanvasTextAlign },
+                { label: '50%',  t: 1.00, align: 'right' as CanvasTextAlign }
+              ];
+              if (selTail.pct <= 2.5) return [
+                { label: '2.5%', t: 0.00, align: 'left' as CanvasTextAlign },
+                { label: '5%',   t: 0.25, align: 'center' as CanvasTextAlign },
+                { label: '10%',  t: 0.52, align: 'center' as CanvasTextAlign },
+                { label: '50%',  t: 1.00, align: 'right' as CanvasTextAlign }
+              ];
+              if (selTail.pct <= 5) return [
+                { label: '5%',   t: 0.00, align: 'left' as CanvasTextAlign },
+                { label: '10%',  t: 0.35, align: 'center' as CanvasTextAlign },
+                { label: '25%',  t: 0.68, align: 'center' as CanvasTextAlign },
+                { label: '50%',  t: 1.00, align: 'right' as CanvasTextAlign }
+              ];
+              if (selTail.pct <= 10) return [
+                { label: '10%',  t: 0.00, align: 'left' as CanvasTextAlign },
+                { label: '25%',  t: 0.50, align: 'center' as CanvasTextAlign },
+                { label: '50%',  t: 1.00, align: 'right' as CanvasTextAlign }
+              ];
+              return [
+                { label: '25%',  t: 0.00, align: 'left' as CanvasTextAlign },
+                { label: '50%',  t: 1.00, align: 'right' as CanvasTextAlign }
+              ];
+            })();
             c.font = '600 9px "Roboto Mono", monospace';
             c.fillStyle = 'rgba(232, 230, 227, 0.88)';
             for (const tk of pctTicks) {

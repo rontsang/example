@@ -116,16 +116,42 @@
           <canvas id="RlBurndownChart"></canvas>
         </div>
         <div class="chart-readout-strip" *ngIf="hoveredYearReadout">
-          <div class="readout-group">
-            <span class="readout-age">Age {{ hoveredYearReadout.age }}</span>
-            <span class="readout-item bot" style="opacity:0.75;" title="Worst 0.1% (1-in-1,000 Black Swan tail, z = -3.09)">0.1%: <strong style="color:#fb7185;">{{ hoveredYearReadout.btm01 }}</strong></span>
-            <span class="readout-item bot" style="opacity:0.85;" title="Worst 1% (1-in-100 tail, z = -2.33)">1%: <strong>{{ hoveredYearReadout.btm1 }}</strong></span>
-            <span class="readout-item bot" style="opacity:0.78;">Btm 2.5%: <strong>{{ hoveredYearReadout.bottom5 }}</strong></span>
-            <span class="readout-item bot">Btm 10%: <strong>{{ hoveredYearReadout.bottom10 }}</strong></span>
-            <span class="readout-item med">Med: <strong>{{ hoveredYearReadout.median }}</strong></span>
-            <span class="readout-item top">Top 10%: <strong>{{ hoveredYearReadout.top10 }}</strong></span>
-            <span class="readout-item top" style="opacity:0.78;">Top 2.5%: <strong>{{ hoveredYearReadout.top5 }}</strong></span>
+          <div class="bell-header">
+            <div class="bell-header-left">
+              <span class="readout-age">Age {{ hoveredYearReadout.age }}</span>
+              <span class="bell-subtitle">Outcome Distribution</span>
+            </div>
+            <span class="bell-med-pill">Median <strong>{{ hoveredYearReadout.median }}</strong></span>
           </div>
+          <svg class="bell-curve-svg" viewBox="0 0 640 86" preserveAspectRatio="xMidYMid meet" aria-label="Outcome probability bell curve">
+            <defs>
+              <linearGradient id="nrBellFill" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%"   stop-color="#9f1239" stop-opacity="0.72" />
+                <stop offset="18%"  stop-color="#312e81" stop-opacity="0.74" />
+                <stop offset="33%"  stop-color="#2563eb" stop-opacity="0.76" />
+                <stop offset="46%"  stop-color="#06b6d4" stop-opacity="0.82" />
+                <stop offset="60%"  stop-color="#f59e0b" stop-opacity="0.90" />
+                <stop offset="76%"  stop-color="#06b6d4" stop-opacity="0.80" />
+                <stop offset="100%" stop-color="#2563eb" stop-opacity="0.65" />
+              </linearGradient>
+              <linearGradient id="nrBellStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%"   stop-color="#fb7185" />
+                <stop offset="32%"  stop-color="#60a5fa" />
+                <stop offset="60%"  stop-color="#fef08a" />
+                <stop offset="78%"  stop-color="#22d3ee" />
+                <stop offset="100%" stop-color="#60a5fa" />
+              </linearGradient>
+            </defs>
+            <line x1="14" y1="54" x2="626" y2="54" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+            <path [attr.d]="bellCurveFillPath" fill="url(#nrBellFill)" />
+            <path [attr.d]="bellCurveStrokePath" fill="none" stroke="url(#nrBellStroke)" stroke-width="1.8" stroke-linecap="round" />
+            <g *ngFor="let m of bellCurveMarkers">
+              <line [attr.x1]="m.x" [attr.y1]="m.y" [attr.x2]="m.x" y2="54" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.8)' : 'rgba(255,255,255,0.22)'" [attr.stroke-width]="m.key === 'median' ? 1.4 : 1" [attr.stroke-dasharray]="m.key === 'median' ? '3 2' : 'none'" />
+              <circle [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.key === 'median' ? 3.5 : 2.3" [attr.fill]="m.color" stroke="#0f172a" stroke-width="1" />
+              <text [attr.x]="m.x" y="68" text-anchor="middle" class="bell-val" [attr.fill]="m.color">{{ hoveredYearReadout[m.key] }}</text>
+              <text [attr.x]="m.x" y="81" text-anchor="middle" class="bell-pct">{{ m.pct }}</text>
+            </g>
+          </svg>
           <div class="holdings-bar-row" *ngIf="hoveredYearReadout.holdingsBar?.length">
             <div class="holdings-bar-track">
               <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'">
