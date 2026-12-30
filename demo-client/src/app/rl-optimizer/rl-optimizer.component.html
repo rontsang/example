@@ -154,12 +154,15 @@
       <div class="holdings-bar-card" *ngIf="hoveredYearReadout?.holdingsBar?.length">
         <div class="holdings-bar-header">
           <span class="readout-age">Age {{ hoveredYearReadout!.age }}</span>
-          <span class="bell-subtitle">Account Allocation</span>
+          <span class="bell-subtitle">Optimized Allocation and Withdrawal Plan</span>
         </div>
         <div class="holdings-bar-track">
           <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.flexGrow]="seg.pct" [style.flexBasis]="'0%'" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'">
             <span *ngIf="seg.pct >= 12">{{ seg.label }} {{ seg.pct }}% {{ seg.ticker }}</span><span *ngIf="seg.pct < 12">{{ seg.label }} {{ seg.pct }}%</span>
           </div>
+        </div>
+        <div *ngIf="hoveredYearReadout?.draw" style="font-size: 11px; color: #9e9b95; margin-top: 2px;">
+          Withdrawal: <strong style="color: #e8e6e3;">{{ hoveredYearReadout!.draw }}</strong>
         </div>
       </div>
 
