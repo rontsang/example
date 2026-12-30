@@ -83,30 +83,31 @@
           </div>
         </div>
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">
-          <label style="display:inline-flex; align-items:center; gap:7px; font-size:11.5px; color:#b4b1a9;">
-            <span>Max Age: <strong style="color:#ffffff; font-family:'Roboto Mono', monospace;">{{ effectiveXAxisMaxAge }}</strong></span>
-            <input type="range" [min]="currentAge + 2" [max]="lifeExpectancy" step="1" [ngModel]="effectiveXAxisMaxAge" (ngModelChange)="onXAxisMaxAgeChange($event)" style="width:120px; accent-color:#3b82f6; cursor:pointer;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#b4b1a9; flex-shrink:0; white-space:nowrap;">
+            <span>Max Age: <strong style="display:inline-block; width:24px; text-align:right; color:#eceff4; font-family:'Roboto Mono', monospace; font-variant-numeric:tabular-nums;">{{ effectiveXAxisMaxAge }}</strong></span>
+            <input type="range" [min]="currentAge + 2" [max]="lifeExpectancy" step="1" [ngModel]="effectiveXAxisMaxAge" (ngModelChange)="onXAxisMaxAgeChange($event)" style="width:94px; flex-shrink:0; cursor:pointer;">
           </label>
-          <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#b4b1a9; margin-left:8px;" title="Show worst N% tail cases on heatmap & lowest-drawdown line">
-            <span>Tail: <strong style="color:#fbbf24; font-family:'Roboto Mono', monospace;">{{ activeTailOption.label }}</strong></span>
-            <input type="range" min="0" [max]="tailWorstOptions.length - 1" step="1" [ngModel]="tailWorstIdx" (ngModelChange)="onTailWorstChange($event)" style="width:82px; accent-color:#fbbf24; cursor:pointer;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#b4b1a9; margin-left:6px; flex-shrink:0; white-space:nowrap;" title="Show worst N% tail cases on heatmap & lowest-drawdown line">
+            <span>Tail: <strong style="display:inline-block; width:36px; text-align:right; color:#ebcb8b; font-family:'Roboto Mono', monospace; font-variant-numeric:tabular-nums;">{{ activeTailOption.label }}</strong></span>
+            <input type="range" min="0" [max]="tailWorstOptions.length - 1" step="1" [ngModel]="tailWorstIdx" (ngModelChange)="onTailWorstChange($event)" style="width:76px; flex-shrink:0; accent-color:#ebcb8b; cursor:pointer;">
           </label>
-          <span *ngIf="mcRefiningActive" style="font-size:10.5px; color:#34d399; font-family:'Roboto Mono', monospace; margin-left:6px; white-space:nowrap;">
-            &#9679; MC: {{ mcRefiningCount }} paths
+          <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:82px; overflow:hidden;">
+            &#9679; {{ mcRefiningCount }} paths
           </span>
-          <span style="margin-left:auto;">Display:</span>
-          <button class="mini-tab" [class.active]="dollarMode === 'real'" (click)="toggleDollarMode()">
-            {{ dollarMode === 'real' ? "Today's $" : 'Future $' }}
-          </button>
-          <button class="mini-tab" [class.active]="densityYScale === 'linear'" (click)="toggleDensityScale()">
-            {{ densityYScale === 'linear' ? 'Linear ($0)' : 'Log Scale' }}
-          </button>
-          <button class="mini-tab" [class.active]="chartVisualMode === 'heatmap'" (click)="toggleChartVisualMode()">
-            {{ chartVisualMode === 'heatmap' ? 'Heatmap' : 'Lines' }}
-          </button>
-          <button class="mini-tab" [class.active]="showSpaghettiPaths" (click)="toggleSpaghetti()">
-            {{ showSpaghettiPaths ? 'Paths: On' : 'Bands Only' }}
-          </button>
+          <div style="margin-left:auto; display:inline-flex; align-items:center; gap:5px; flex-shrink:0; white-space:nowrap;">
+            <button class="mini-tab" [class.active]="dollarMode === 'real'" (click)="toggleDollarMode()">
+              {{ dollarMode === 'real' ? "Today's $" : 'Future $' }}
+            </button>
+            <button class="mini-tab" [class.active]="densityYScale === 'linear'" (click)="toggleDensityScale()">
+              {{ densityYScale === 'linear' ? 'Linear ($0)' : 'Log Scale' }}
+            </button>
+            <button class="mini-tab" [class.active]="chartVisualMode === 'heatmap'" (click)="toggleChartVisualMode()">
+              {{ chartVisualMode === 'heatmap' ? 'Heatmap' : 'Lines' }}
+            </button>
+            <button class="mini-tab" [class.active]="showSpaghettiPaths" (click)="toggleSpaghetti()">
+              {{ showSpaghettiPaths ? 'Paths: On' : 'Bands Only' }}
+            </button>
+          </div>
         </div>
         <div class="canvas-holder">
           <canvas id="RlBurndownChart"></canvas>
@@ -185,6 +186,9 @@
     <!-- TAB 2: GOAL & SAFETY (Focused View)        -->
     <!-- ========================================== -->
     <ng-container *ngIf="activeSection === 'goal' && goalResult">
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="mini-tab" style="padding: 6px 12px; font-size: 12px;" (click)="setActiveSection('summary')">&larr; Back to Overview</button>
+      </div>
       <!-- Winner Highlight Card -->
       <div class="winner-card">
         <div class="winner-head">
@@ -289,6 +293,9 @@
     <!-- TAB 3: LEGACY & GIVING (Ratio Slider)      -->
     <!-- ========================================== -->
     <ng-container *ngIf="activeSection === 'legacy' && legacyResult">
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="mini-tab" style="padding: 6px 12px; font-size: 12px;" (click)="setActiveSection('summary')">&larr; Back to Overview</button>
+      </div>
       <div class="winner-card">
         <div class="winner-head">
           <div>
@@ -410,6 +417,9 @@
     <!-- TAB 4: CHARTS & DETAILS (Deep Dive)        -->
     <!-- ========================================== -->
     <ng-container *ngIf="activeSection === 'details'">
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="mini-tab" style="padding: 6px 12px; font-size: 12px;" (click)="setActiveSection('summary')">&larr; Back to Overview</button>
+      </div>
       <!-- KPI Comparison Cards -->
       <div class="kpi-grid">
         <div class="kpi-card highlight">
