@@ -23,6 +23,7 @@ export class AppComponent implements OnInit {
   activeMobileView: 'input' | 'output' = 'input';
   currentView: string = 'rl-optimizer';
   themeMenuOpen = false;
+  settingsMenuOpen = false;
   activeThemeId = 'nord';
   readonly themes: { id: string; name: string; bg: string; card: string; accent: string; light?: boolean }[] = [
     { id: 'default', name: 'Default Charcoal', bg: '#161512', card: '#1e1c18', accent: '#3b82f6' },
@@ -60,6 +61,7 @@ export class AppComponent implements OnInit {
   openModelComparisons() {
     this.sharedService.setCurrentView('model-comparisons');
     this.activeMobileView = 'output';
+    this.settingsMenuOpen = false;
   }
 
   openSelfTest() {
@@ -73,6 +75,10 @@ export class AppComponent implements OnInit {
 
   get activeThemeObj() {
     return this.themes.find(x => x.id === this.activeThemeId) || this.themes[0];
+  }
+
+  toggleSettingsMenu(): void {
+    this.settingsMenuOpen = !this.settingsMenuOpen;
   }
 
   toggleThemeMenu(): void {
