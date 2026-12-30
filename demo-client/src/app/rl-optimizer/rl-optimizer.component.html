@@ -143,47 +143,41 @@
             <path [attr.d]="bellCurveFillPath" fill="url(#nrBellFill)" />
             <path [attr.d]="bellCurveStrokePath" fill="none" stroke="url(#nrBellStroke)" stroke-width="1.8" stroke-linecap="round" />
             <g *ngFor="let m of bellCurveMarkers">
-              <line [attr.x1]="m.x" [attr.y1]="m.y" [attr.x2]="m.x" y2="54" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.8)' : 'rgba(255,255,255,0.22)'" [attr.stroke-width]="m.key === 'median' ? 1.4 : 1" [attr.stroke-dasharray]="m.key === 'median' ? '3 2' : 'none'" />
-              <circle [attr.cx]="m.x" [attr.cy]="m.y" [attr.r]="m.key === 'median' ? 3.5 : 2.3" [attr.fill]="m.color" stroke="#0f172a" stroke-width="1" />
-              <text [attr.x]="m.x" y="68" text-anchor="middle" class="bell-val" [attr.fill]="m.color">{{ hoveredYearReadout[m.key] }}</text>
-              <text [attr.x]="m.x" y="81" text-anchor="middle" class="bell-pct">{{ m.pct }}</text>
+              <line [attr.x1]="m.dotX" [attr.y1]="m.dotY" [attr.x2]="m.dotX" y2="54" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.85)' : 'rgba(255,255,255,0.20)'" [attr.stroke-width]="m.key === 'median' ? 1.4 : 1" [attr.stroke-dasharray]="m.key === 'median' ? '3 2' : 'none'" />
+              <line *ngIf="m.dotX !== m.labelX" [attr.x1]="m.dotX" y1="54" [attr.x2]="m.labelX" y2="59" stroke="rgba(255,255,255,0.14)" stroke-width="0.75" />
+              <circle [attr.cx]="m.dotX" [attr.cy]="m.dotY" [attr.r]="m.key === 'median' ? 3.6 : 2.4" [attr.fill]="m.color" stroke="#0f172a" stroke-width="1" />
+              <text [attr.x]="m.labelX" y="70" text-anchor="middle" class="bell-val" [attr.fill]="m.color">{{ hoveredYearReadout[m.key] }}</text>
+              <text [attr.x]="m.labelX" y="82" text-anchor="middle" class="bell-pct">{{ m.pct }}</text>
             </g>
           </svg>
         </div>
       </div>
-      <div class="holdings-bar-card" *ngIf="hoveredYearReadout?.holdingsBar?.length">
-        <div class="holdings-bar-header">
-          <span class="readout-age">Age {{ hoveredYearReadout!.age }}</span>
-          <span class="bell-subtitle">Optimized Allocation and Withdrawal Plan</span>
-        </div>
-        <div class="holdings-bar-track">
-          <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.flexGrow]="seg.pct" [style.flexBasis]="'0%'" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'">
-            <span *ngIf="seg.pct >= 12">{{ seg.label }} {{ seg.pct }}% {{ seg.ticker }}</span><span *ngIf="seg.pct < 12">{{ seg.label }} {{ seg.pct }}%</span>
-          </div>
-        </div>
-        <div *ngIf="hoveredYearReadout?.draw" style="font-size: 11px; color: #9e9b95; margin-top: 2px;">
-          Withdrawal: <strong style="color: #e8e6e3;">{{ hoveredYearReadout!.draw }}</strong>
-        </div>
-      </div>
-
-      <!-- Account Burndown & Annual Withdrawals directly under main graph -->
-      <div class="chart-box" style="height: 320px;">
+      <!-- Optimized Allocation and Withdrawal Plan -->
+      <div class="chart-box" style="height: auto;">
         <div class="chart-toolbar">
-          <span>Annual Account Withdrawals &amp; Taxes</span>
+          <span>Optimized Allocation and Withdrawal Plan</span>
         </div>
-        <div class="canvas-holder">
+        <div class="canvas-holder" style="height: 200px;">
           <canvas id="RlAnnualUseChart"></canvas>
         </div>
-        <div class="chart-readout-strip" *ngIf="hoveredAnnualReadout">
+        <div class="chart-readout-strip" *ngIf="hoveredAnnualReadout" style="height: auto; min-height: 54px;">
           <div class="readout-group">
             <span class="readout-age">Age {{ hoveredAnnualReadout.age }}</span>
             <span class="readout-item">TFSA: <strong style="color:#60a5fa;">{{ hoveredAnnualReadout.tfsa }}</strong></span>
             <span class="readout-item">RRSP: <strong style="color:#a78bfa;">{{ hoveredAnnualReadout.rrsp }}</strong></span>
             <span class="readout-item">Non-Reg: <strong style="color:#34d399;">{{ hoveredAnnualReadout.marg }}</strong></span>
             <span class="readout-item">Taxes: <strong style="color:#f87171;">{{ hoveredAnnualReadout.taxes }}</strong></span>
+            <span class="readout-item" style="margin-left:auto;">Total Drawn: <strong>{{ hoveredAnnualReadout.total }}</strong></span>
           </div>
-          <div class="readout-plan">
-            <span>Total Drawn: <strong>{{ hoveredAnnualReadout.total }}</strong></span>
+        </div>
+        <div *ngIf="hoveredYearReadout?.holdingsBar?.length" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+          <div class="holdings-bar-track">
+            <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.flexGrow]="seg.pct" [style.flexBasis]="'0%'" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'">
+              <span *ngIf="seg.pct >= 12">{{ seg.label }} {{ seg.pct }}% {{ seg.ticker }}</span><span *ngIf="seg.pct < 12">{{ seg.label }} {{ seg.pct }}%</span>
+            </div>
+          </div>
+          <div *ngIf="hoveredYearReadout?.draw" style="font-size: 11px; color: #9e9b95;">
+            Withdrawal: <strong style="color: #e8e6e3;">{{ hoveredYearReadout!.draw }}</strong>
           </div>
         </div>
       </div>
