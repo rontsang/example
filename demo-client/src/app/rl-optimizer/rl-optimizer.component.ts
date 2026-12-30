@@ -85,6 +85,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   plottedFloorPasses: boolean = true;
   plottedFloorRatioPct: number = 100;
   xAxisMaxAge: number | null = null;
+  readonly tailWorstOptions: { pct: number; label: string; z: number }[] = [
+    { pct: 0.1, label: '0.1%', z: 3.09 },
+    { pct: 1, label: '1%', z: 2.33 },
+    { pct: 2.5, label: '2.5%', z: 1.96 },
+    { pct: 5, label: '5%', z: 1.645 },
+    { pct: 10, label: '10%', z: 1.28 },
+    { pct: 25, label: '25%', z: 0.674 }
+  ];
+  tailWorstIdx: number = 2;
   liveGoalHitPct: number | null = null;
   liveBrokePct: number | null = null;
   liveLegacyVal: number | null = null;
@@ -126,7 +135,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   private morphRafId: number | null = null;
   private sliderDebounceTimer: any = null;
   private sliderRefineSeq: number = 0;
-  hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
+  hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string } | null = null;
   private lastAnnualSeries: { ages: number[]; tfsa: number[]; rrsp: number[]; marg: number[]; taxes: number[] } | null = null;
   private lastDensitySeries: { p50: number[]; q90: number[]; q10: number[]; q975: number[]; q025: number[] } | null = null;
@@ -195,6 +204,21 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (savedZoom !== null && !isNaN(Number(savedZoom)) && Number(savedZoom) > 0) {
         this.xAxisMaxAge = Math.round(Number(savedZoom));
       }
+      const savedVis = localStorage.getItem('northrunway_chart_visual_mode_v1');
+      if (savedVis === 'heatmap' || savedVis === 'lines') {
+        this.chartVisualMode = savedVis;
+      }
+      const savedSpendRule = localStorage.getItem('northrunway_spending_rule_v1');
+      if (savedSpendRule === 'auto' || savedSpendRule === 'guyton_klinger' || savedSpendRule === 'crash_trim_10' || savedSpendRule === 'rigid') {
+        this.spendingRuleOverride = savedSpendRule;
+      }
+      const savedSafety = localStorage.getItem('northrunway_safety_slider_v1');
+      if (savedSafety !== null && !isNaN(Number(savedSafety))) {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(savedSafety))));
+        this.safetySliderVal = clamped;
+        this.safetyProfile = mapSafetySliderToProfile(clamped);
+        this.safetySliderActive = localStorage.getItem('northrunway_safety_slider_active_v1') !== '0';
+      }
       const raw = localStorage.getItem(this.RL_STORAGE_KEY);
       if (!raw) return;
       const s = JSON.parse(raw);
@@ -231,7 +255,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (typeof s.margStdPct === 'number') this.margStdPct = s.margStdPct;
       // Always default to smooth Density Fan (Median + 95% Band) unless user switches in-session
       this.burndownViewMode = 'density';
-      this.showSpaghettiPaths = false;
+      if (typeof s.showSpaghettiPaths === 'boolean') this.showSpaghettiPaths = s.showSpaghettiPaths;
+      if (s.chartVisualMode === 'lines' || s.chartVisualMode === 'heatmap') this.chartVisualMode = s.chartVisualMode;
+      if (s.dollarMode === 'real' || s.dollarMode === 'nominal') this.dollarMode = s.dollarMode;
+      if (typeof s.safetySliderVal === 'number') this.safetySliderVal = Math.max(0, Math.min(100, s.safetySliderVal));
+      if (typeof s.safetySliderActive === 'boolean') this.safetySliderActive = s.safetySliderActive;
+      if (typeof s.tailWorstIdx === 'number') this.tailWorstIdx = Math.max(0, Math.min(this.tailWorstOptions.length - 1, Math.round(s.tailWorstIdx)));
       if (s.densityFocusModel) this.densityFocusModel = s.densityFocusModel;
       if (s.densityHorizonMode) this.densityHorizonMode = s.densityHorizonMode;
       if (s.densityYScale) this.densityYScale = s.densityYScale;
@@ -283,7 +312,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         densityFocusModel: this.densityFocusModel,
         densityHorizonMode: this.densityHorizonMode,
         densityYScale: this.densityYScale,
-        showSpaghettiPaths: this.showSpaghettiPaths
+        showSpaghettiPaths: this.showSpaghettiPaths,
+        chartVisualMode: this.chartVisualMode,
+        dollarMode: this.dollarMode,
+        safetySliderVal: this.safetySliderVal,
+        safetySliderActive: this.safetySliderActive,
+        tailWorstIdx: this.tailWorstIdx
       };
       localStorage.setItem(this.RL_STORAGE_KEY, JSON.stringify(payload));
     } catch (e) {
@@ -488,6 +522,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const s = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
     this.safetySliderVal = s;
     this.safetySliderActive = true;
+    this.saveRlSettings();
     this.safetyProfile = mapSafetySliderToProfile(s);
     this.fluidSyncState = 'preview';
     try {
@@ -700,6 +735,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   toggleDollarMode(): void {
     this.dollarMode = this.dollarMode === 'real' ? 'nominal' : 'real';
+    this.saveRlSettings();
     this.renderBurndownChart();
     this.renderAnnualUseChart();
   }
@@ -1253,8 +1289,19 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
+  get activeTailOption() {
+    return this.tailWorstOptions[this.tailWorstIdx] || this.tailWorstOptions[2];
+  }
+
+  onTailWorstChange(idx: number): void {
+    this.tailWorstIdx = Math.max(0, Math.min(this.tailWorstOptions.length - 1, Math.round(Number(idx) || 0)));
+    this.saveRlSettings();
+    this.renderBurndownChart();
+  }
+
   toggleSpaghetti(): void {
     this.showSpaghettiPaths = !this.showSpaghettiPaths;
+    this.saveRlSettings();
     this.renderBurndownChart();
   }
 
@@ -1419,8 +1466,30 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const yMaxCap = Math.round(peakP90 * 1.12);
       const effectiveScale = this.densityYScale;
 
+      const selTail = this.activeTailOption;
+      const computeTailVal = (medV: number, p10V: number, p025V: number): number => {
+        if (selTail.pct >= 10) {
+          const frac = Math.min(1, (selTail.pct - 10) / 40);
+          return p10V + (medV - p10V) * frac;
+        }
+        if (selTail.pct >= 2.5) {
+          const frac = (selTail.pct - 2.5) / 7.5;
+          return p025V + (p10V - p025V) * frac;
+        }
+        // Extrapolate lower log-normal tail below P2.5 (z=1.96) down to 1% (2.33) or 0.1% (3.09)
+        const safeMed = Math.max(1, medV);
+        const safe025 = Math.max(1, p025V);
+        const sigLog = Math.max(0, Math.log(safeMed / safe025) / 1.96);
+        return safeMed * Math.exp(-sigLog * selTail.z);
+      };
+      const activeTailLine = p50Line.map((m, i) => computeTailVal(m, q10[i] ?? m, q025[i] ?? q10[i] ?? m));
+      const minActiveTail = Math.min(...activeTailLine.filter(v => Number.isFinite(v) && v > 0));
+      const floorForScale = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
+      const dynamicLogMin = Number.isFinite(minActiveTail) && minActiveTail < (floorForScale > 0 ? floorForScale : 500_000)
+        ? Math.max(50_000, Math.floor((minActiveTail * 0.78) / 50_000) * 50_000)
+        : Math.max(100_000, Math.min(500_000, floorForScale > 0 ? Math.floor((floorForScale * 0.75) / 50_000) * 50_000 : 500_000));
       const clampBand = (arr: number[]) =>
-        effectiveScale === 'logarithmic' ? arr.map(v => Math.max(500_000, v)) : arr;
+        effectiveScale === 'logarithmic' ? arr.map(v => Math.max(dynamicLogMin, v)) : arr;
 
       const isHeat = this.chartVisualMode === 'heatmap';
       // 3-tier line thickness hierarchy: Median (3.2px solid) > P90/P10 (2.0px) > P97.5/P2.5 (1.0px)
@@ -1625,6 +1694,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 axis.width = Math.max(axis.width, 132);
               },
               beginAtZero: effectiveScale === 'linear',
+              min: effectiveScale === 'logarithmic' ? dynamicLogMin : 0,
               max: effectiveScale === 'linear' ? yMaxCap : undefined,
               title: {
                 display: true,
@@ -1678,87 +1748,166 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             if (n < 2) return;
 
             const c = chart.ctx;
-            c.save();
-            c.beginPath();
-            c.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
-            c.clip();
+            const plotW = Math.max(2, Math.round(area.right - area.left));
+            const plotH = Math.max(2, Math.round(area.bottom - area.top));
+            // Render into a smooth half-res offscreen buffer and draw with bicubic/bilinear smoothing
+            const bufW = Math.min(360, Math.max(120, Math.round(plotW * 0.5)));
+            const bufH = Math.min(200, Math.max(90, Math.round(plotH * 0.5)));
+            const off = document.createElement('canvas');
+            off.width = bufW;
+            off.height = bufH;
+            const octx = off.getContext('2d');
+            if (!octx) return;
+            const img = octx.createImageData(bufW, bufH);
+            const data = img.data;
 
-            // Thermal / Plasma fintech color ramp: transparent -> indigo -> blue -> cyan -> amber -> bright gold
-            const heatColor = (d: number): string => {
-              const v = Math.max(0, Math.min(1, d));
-              if (v < 0.03) return 'rgba(0,0,0,0)';
-              const stops: [number, number, number, number, number][] = [
-                [0.00, 15,  23,  42,  0.00],
-                [0.18, 49,  46, 129,  0.34],
-                [0.40, 37,  99, 235,  0.58],
-                [0.64, 6,  182, 212,  0.76],
-                [0.84, 245, 158, 11,  0.88],
-                [1.00, 254, 240, 138, 0.96]
-              ];
-              let i = 0;
-              while (i < stops.length - 2 && v > stops[i + 1][0]) i++;
-              const [t0, r0, g0, b0, a0] = stops[i];
-              const [t1, r1, g1, b1, a1] = stops[i + 1];
-              const f = t1 > t0 ? (v - t0) / (t1 - t0) : 0;
-              const r = Math.round(r0 + (r1 - r0) * f);
-              const g = Math.round(g0 + (g1 - g0) * f);
-              const b = Math.round(b0 + (b1 - b0) * f);
-              const a = (a0 + (a1 - a0) * f).toFixed(3);
-              return `rgba(${r},${g},${b},${a})`;
-            };
-
-            const rows = 56;
-            const h = area.bottom - area.top;
-            const cellH = h / rows;
-            const colW = (area.right - area.left) / Math.max(1, n - 1);
-
+            // Precompute pixel positions & asymmetric std devs at every integer age
+            const yMedPts = new Float32Array(n);
+            const sigUpPts = new Float32Array(n);
+            const sigDnPts = new Float32Array(n);
+            const yP01Pts = new Float32Array(n);
             for (let i = 0; i < n; i++) {
-              const xCenter = xScale.getPixelForValue(i);
-              const x0 = i === 0 ? area.left : xCenter - colW * 0.52;
-              const x1 = i === n - 1 ? area.right : xCenter + colW * 0.52;
-              const w = Math.max(1.5, x1 - x0);
-
-              const yMed = yScale.getPixelForValue(Number(p50Arr[i]) || 0);
-              const y90 = yScale.getPixelForValue(Number(q90Arr[i]) || 0);
-              const y10 = yScale.getPixelForValue(Number(q10Arr[i]) || 0);
-              const y975 = yScale.getPixelForValue(Number(q975Arr[i]) || 0);
-              const y025 = yScale.getPixelForValue(Number(q025Arr[i]) || 0);
-
-              // Asymmetric pixel-space std dev (upper & lower tails in screen coords; top is smaller y)
-              const sigUp = Math.max(6, Math.abs(yMed - y90) / 1.28, Math.abs(yMed - y975) / 1.96);
-              const sigDn = Math.max(6, Math.abs(y10 - yMed) / 1.28, Math.abs(y025 - yMed) / 1.96);
-
-              for (let r = 0; r < rows; r++) {
-                const yPy = area.top + (r + 0.5) * cellH;
-                const dy = yPy - yMed;
-                const sig = dy < 0 ? sigUp : sigDn;
-                const z = dy / sig;
-                if (Math.abs(z) > 2.6) continue;
-                const density = Math.exp(-0.5 * z * z);
-                c.fillStyle = heatColor(density);
-                c.fillRect(x0, area.top + r * cellH, w, cellH + 0.8);
-              }
+              const yM = yScale.getPixelForValue(Number(p50Arr[i]) || 0) - area.top;
+              const y90 = yScale.getPixelForValue(Number(q90Arr[i]) || 0) - area.top;
+              const y10 = yScale.getPixelForValue(Number(q10Arr[i]) || 0) - area.top;
+              const y975 = yScale.getPixelForValue(Number(q975Arr[i]) || 0) - area.top;
+              const y025 = yScale.getPixelForValue(Number(q025Arr[i]) || 0) - area.top;
+              yMedPts[i] = yM;
+              sigUpPts[i] = Math.max(4, Math.abs(yM - y90) / 1.28, Math.abs(yM - y975) / 1.96);
+              sigDnPts[i] = Math.max(4, Math.abs(y10 - yM) / 1.28, Math.abs(y025 - yM) / 1.96);
+              // Exact 0.1% lower-tail screen Y (z = 3.090 below median)
+              yP01Pts[i] = Math.min(plotH - 1, yM + sigDnPts[i] * selTail.z);
             }
 
-            // Compact density legend in top-right corner
-            const legW = 92;
-            const legH = 7;
-            const legX = area.right - legW - 10;
-            const legY = area.top + 8;
+            // Smooth thermal color LUT (256 entries) including deep crimson/violet 0.1%–1% tail glow
+            const stops: [number, number, number, number, number][] = [
+              [0.00, 15,  23,  42,   0],
+              [0.04, 127, 29,  79,  68],
+              [0.16, 49,  46, 129, 118],
+              [0.38, 37,  99, 235, 168],
+              [0.62, 6,  182, 212, 206],
+              [0.83, 245, 158, 11, 232],
+              [1.00, 254, 240, 138, 248]
+            ];
+            const lutR = new Uint8Array(256);
+            const lutG = new Uint8Array(256);
+            const lutB = new Uint8Array(256);
+            const lutA = new Uint8Array(256);
+            for (let k = 0; k < 256; k++) {
+              const v = k / 255;
+              let si = 0;
+              while (si < stops.length - 2 && v > stops[si + 1][0]) si++;
+              const [t0, r0, g0, b0, a0] = stops[si];
+              const [t1, r1, g1, b1, a1] = stops[si + 1];
+              const f = t1 > t0 ? (v - t0) / (t1 - t0) : 0;
+              lutR[k] = Math.round(r0 + (r1 - r0) * f);
+              lutG[k] = Math.round(g0 + (g1 - g0) * f);
+              lutB[k] = Math.round(b0 + (b1 - b0) * f);
+              lutA[k] = Math.round(a0 + (a1 - a0) * f);
+            }
+
+            // Per-pixel continuous horizontal interpolation across ages (zero stair-stepping!)
+            for (let bx = 0; bx < bufW; bx++) {
+              const fracIdx = (bx / (bufW - 1)) * (n - 1);
+              const i0 = Math.min(n - 2, Math.floor(fracIdx));
+              const i1 = i0 + 1;
+              const f = fracIdx - i0;
+              // Smoothstep blend for silky transitions
+              const sf = f * f * (3 - 2 * f);
+              const yM = yMedPts[i0] + (yMedPts[i1] - yMedPts[i0]) * sf;
+              const sUp = sigUpPts[i0] + (sigUpPts[i1] - sigUpPts[i0]) * sf;
+              const sDn = sigDnPts[i0] + (sigDnPts[i1] - sigDnPts[i0]) * sf;
+
+              for (let by = 0; by < bufH; by++) {
+                const yPlot = ((by + 0.5) / bufH) * plotH;
+                const dy = yPlot - yM;
+                const sig = dy < 0 ? sUp : sDn;
+                const z = dy / sig;
+                if (Math.abs(z) > 3.35) continue;
+                // Power-stretched Gaussian so 1% & 0.1% tails remain clearly visible
+                const rawG = Math.exp(-0.5 * z * z);
+                const d = Math.pow(rawG, 0.72);
+                const lutIdx = Math.min(255, Math.max(0, Math.round(d * 255)));
+                const pIdx = (by * bufW + bx) * 4;
+                data[pIdx] = lutR[lutIdx];
+                data[pIdx + 1] = lutG[lutIdx];
+                data[pIdx + 2] = lutB[lutIdx];
+                data[pIdx + 3] = lutA[lutIdx];
+              }
+            }
+            octx.putImageData(img, 0, 0);
+
+            c.save();
+            c.beginPath();
+            c.rect(area.left, area.top, plotW, plotH);
+            c.clip();
+            c.imageSmoothingEnabled = true;
+            c.imageSmoothingQuality = 'high';
+            c.drawImage(off, area.left, area.top, plotW, plotH);
+
+            // Draw subtle dashed crimson 0.1% Black Swan contour line so the worst 0.1% bound is unmistakable
+            c.beginPath();
+            for (let i = 0; i < n; i++) {
+              const px = xScale.getPixelForValue(i);
+              const py = area.top + yP01Pts[i];
+              if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+            }
+            c.strokeStyle = 'rgba(244, 63, 94, 0.72)';
+            c.lineWidth = 1.25;
+            c.setLineDash([4, 4]);
+            c.stroke();
+            c.setLineDash([]);
+
+            // Label the 0.1% contour cleanly at the right edge
+            const lastP01Y = Math.min(area.bottom - 8, Math.max(area.top + 12, area.top + yP01Pts[n - 1] - 5));
+            c.font = '600 9.5px "Roboto Mono", monospace';
+            c.fillStyle = 'rgba(251, 113, 133, 0.92)';
+            c.textAlign = 'right';
+            c.fillText('0.1% tail', area.right - 6, lastP01Y);
+
+            // Compact percentile (%) legend in top-right corner
+            const legW = 176;
+            const legH = 8;
+            const padX = 8;
+            const padY = 6;
+            const boxW = legW + padX * 2;
+            const boxH = 30;
+            const boxX = area.right - boxW - 8;
+            const boxY = area.top + 6;
+            const legX = boxX + padX;
+            const legY = boxY + padY;
+            c.fillStyle = 'rgba(15, 23, 42, 0.72)';
+            c.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+            c.lineWidth = 1;
+            c.beginPath();
+            if (typeof c.roundRect === 'function') c.roundRect(boxX, boxY, boxW, boxH, 5);
+            else c.rect(boxX, boxY, boxW, boxH);
+            c.fill();
+            c.stroke();
             const grad = c.createLinearGradient(legX, 0, legX + legW, 0);
-            grad.addColorStop(0.0, 'rgba(49, 46, 129, 0.7)');
-            grad.addColorStop(0.35, 'rgba(37, 99, 235, 0.85)');
-            grad.addColorStop(0.65, 'rgba(6, 182, 212, 0.92)');
-            grad.addColorStop(0.85, 'rgba(245, 158, 11, 0.95)');
-            grad.addColorStop(1.0, 'rgba(254, 240, 138, 0.98)');
+            grad.addColorStop(0.00, 'rgba(127, 29, 79, 0.85)');
+            grad.addColorStop(0.16, 'rgba(49, 46, 129, 0.88)');
+            grad.addColorStop(0.38, 'rgba(37, 99, 235, 0.92)');
+            grad.addColorStop(0.62, 'rgba(6, 182, 212, 0.95)');
+            grad.addColorStop(0.83, 'rgba(245, 158, 11, 0.97)');
+            grad.addColorStop(1.00, 'rgba(254, 240, 138, 1.00)');
             c.fillStyle = grad;
             c.fillRect(legX, legY, legW, legH);
-            c.font = '600 9.5px "Roboto Mono", monospace';
-            c.fillStyle = 'rgba(232, 230, 227, 0.85)';
-            c.textAlign = 'left';
-            c.fillText('Low', legX, legY + 17);
-            c.textAlign = 'right';
-            c.fillText('High Density', legX + legW, legY + 17);
+            const pctTicks: { label: string; t: number; align: CanvasTextAlign }[] = [
+              { label: '0.1%', t: 0.00, align: 'left' },
+              { label: '1%',   t: 0.19, align: 'center' },
+              { label: '2.5%', t: 0.36, align: 'center' },
+              { label: '10%',  t: 0.60, align: 'center' },
+              { label: '50%',  t: 1.00, align: 'right' }
+            ];
+            c.font = '600 9px "Roboto Mono", monospace';
+            c.fillStyle = 'rgba(232, 230, 227, 0.88)';
+            for (const tk of pctTicks) {
+              const tx = legX + tk.t * legW;
+              c.fillRect(Math.round(tx) - 0.5, legY + legH, 1, 2.5);
+              c.textAlign = tk.align;
+              c.fillText(tk.label, tx, legY + legH + 11);
+            }
             c.restore();
           }
         }, {
@@ -1779,10 +1928,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               const idx = medSrc.findIndex((v: any) => Number(v) >= goalVal);
               return idx === -1 ? 'N/A' : `Age ${startAge + idx}`;
             };
+            const q10Ds = dsList.find((d: any) => typeof d?.label === 'string' && d.label.includes('Bottom 10%'));
+            const liveQ10: number[] = Array.isArray(q10Ds?.data) ? q10Ds.data : q10;
             let liveLowVal = Infinity;
             let liveLowIdx = 0;
             for (let i = 0; i < liveBtm.length; i++) {
-              const v = Number(liveBtm[i]);
+              const v = computeTailVal(Number(liveMed[i]) || 0, Number(liveQ10[i]) || 0, Number(liveBtm[i]) || 0);
               if (Number.isFinite(v) && v > 0 && v < liveLowVal) {
                 liveLowVal = v;
                 liveLowIdx = i;
@@ -1812,7 +1963,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               c.fillText(r.yText, area.left - 8, yDraw);
             }
             if (Number.isFinite(liveLowVal) && liveLowVal > 0) {
-              const clampedLow = effectiveScale === 'logarithmic' ? Math.max(500_000, liveLowVal) : liveLowVal;
+              const clampedLow = effectiveScale === 'logarithmic' ? Math.max(dynamicLogMin, liveLowVal) : liveLowVal;
               const yLow = yScale.getPixelForValue(clampedLow);
               if (Number.isFinite(yLow) && yLow >= area.top - 2 && yLow <= area.bottom + 2) {
                 const yLowDraw = Math.max(area.top + 7, Math.min(area.bottom - 7, yLow));
@@ -1990,6 +2141,20 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     if (!this.lastDensitySeries) return;
     const { p50, q90, q10, q975, q025 } = this.lastDensitySeries;
     const idx = Math.max(0, Math.min(yrIdx, p50.length - 1));
+    // Compute statistically consistent Extreme Tail P1 (1%) & P0.1 (0.1% Black Swan)
+    // anchored to simulated P50 & P2.5 (z = -1.96 -> -2.326 for 1%, -3.090 for 0.1%)
+    const calcExtremeTail = (med: number, p025: number, zTarget: number): number => {
+      if (p025 <= 100) return 0;
+      if (med <= p025) return p025;
+      // Log-normal lower tail calibrated to P2.5; falls back smoothly near 0
+      const ratio = Math.max(0.01, p025 / med);
+      const sigmaLog = -Math.log(ratio) / 1.96;
+      const val = med * Math.exp(-zTarget * sigmaLog);
+      return val < 5000 ? 0 : Math.round(val);
+    };
+    const p1Val = calcExtremeTail(p50[idx], q025[idx], 2.326);
+    const p01Val = calcExtremeTail(p50[idx], q025[idx], 3.090);
+
     const fmtVal = (raw: number) => {
       const n = Number(raw) || 0;
       if (n <= 1) return '$0 (Depleted)';
@@ -2022,6 +2187,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         bottom10: fmtVal(q10[idx]),
         top5: fmtVal(q975[idx]),
         bottom5: fmtVal(q025[idx]),
+        btm1: fmtVal(p1Val),
+        btm01: fmtVal(p01Val),
         hold: (() => {
           const floorNow = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
           const baseHold = `TFSA ${simYr.tfsaEtf} / RRSP ${simYr.rrspEtf} / Non-Reg ${simYr.margEtf}${wedgeStr}`;
@@ -2050,6 +2217,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       bottom10: fmtVal(q10[idx]),
       top5: fmtVal(q975[idx]),
       bottom5: fmtVal(q025[idx]),
+      btm1: fmtVal(p1Val),
+      btm01: fmtVal(p01Val),
       hold,
       draw,
       holdingsBar: buildHoldingsBar(this.tfsaEtf, this.rrspEtf, this.margEtf, 0)
