@@ -999,6 +999,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             maxAmount: Math.max(0, Number(this.inputData?.spendMaxAmount) || 0)
           }
         : undefined,
+      backToWorkConfig: this.inputData?.enableBackToWork
+        ? {
+            enabled: true,
+            years: Math.max(1, Math.min(30, Number(this.inputData?.backToWorkYears) || 10)),
+            annualIncome: Math.max(0, Number(String(this.inputData?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0),
+            triggerBalance: this.protectPrincipalP10 && (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) > 0
+              ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0)
+              : ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * 0.85,
+            startAge: curAge
+          }
+        : undefined,
       historicalWindow: this.historicalWindow,
       episodes: 0,
       evalRuns: Math.min(80, Math.max(40, Number(this.evalRuns) || 60)),

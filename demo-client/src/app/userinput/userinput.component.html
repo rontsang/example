@@ -332,6 +332,17 @@
         <span>Tail-risk shield (2yr Cash + Bond Tent + Gold/RRB) <span class="info-icon tooltip-left" data-tooltip="Protects Bottom 2.5% crashes: (1) Dedicated 2-yr CASH.TO wedge drawn only in down years & refilled in booms, (2) 7-yr Bond Tent tapering 35%→0% to defeat early sequence risk, (3) 10% CGL Gold + 5% XRB Real Return Bonds uncorrelated sleeve.">i</span></span>
       </label>
 
+      <label class="safety-checkbox-label" style="margin-top:2px;">
+        <input type="checkbox" formControlName="enableBackToWork" class="safety-checkbox">
+        <span>Back-to-work fallback <span class="info-icon tooltip-left" data-tooltip="During the first N years of retirement, if a crash drops your real portfolio below your safety floor (or 85% of starting balance), automatically adds fallback work income until recovered.">i</span></span>
+      </label>
+      <div class="safety-rule-row" *ngIf="userForm.value.enableBackToWork" style="margin-left:18px; margin-top:2px;">
+        <span class="safety-text">First</span>
+        <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:52px; text-align:center;">
+        <span class="safety-text">yrs, earn</span>
+        <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="width:104px;">
+      </div>
+
       <div class="life-event-headers" *ngIf="lifeEvents.length > 0">
         <span class="ev-hdr-label">Event</span>
         <span class="ev-hdr-age">Start</span>
