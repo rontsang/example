@@ -1890,26 +1890,6 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             c.imageSmoothingQuality = 'high';
             c.drawImage(off, area.left, area.top, plotW, plotH);
 
-            // Draw subtle dashed crimson 0.1% Black Swan contour line so the worst 0.1% bound is unmistakable
-            c.beginPath();
-            for (let i = 0; i < n; i++) {
-              const px = xScale.getPixelForValue(i);
-              const py = area.top + yP01Pts[i];
-              if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-            }
-            c.strokeStyle = 'rgba(244, 63, 94, 0.72)';
-            c.lineWidth = 1.25;
-            c.setLineDash([4, 4]);
-            c.stroke();
-            c.setLineDash([]);
-
-            // Label the 0.1% contour cleanly at the right edge
-            const lastP01Y = Math.min(area.bottom - 8, Math.max(area.top + 12, area.top + yP01Pts[n - 1] - 5));
-            c.font = '600 9.5px "Roboto Mono", monospace';
-            c.fillStyle = 'rgba(251, 113, 133, 0.92)';
-            c.textAlign = 'right';
-            c.fillText(`${selTail.label} tail`, area.right - 6, lastP01Y);
-
             // Compact percentile (%) legend in top-right corner
             const legW = 176;
             const legH = 8;
