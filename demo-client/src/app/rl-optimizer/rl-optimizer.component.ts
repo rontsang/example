@@ -138,48 +138,91 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   private morphRafId: number | null = null;
   private sliderDebounceTimer: any = null;
   private sliderRefineSeq: number = 0;
-  readonly bellCurveGeometry = (() => {
+  bellCurveFillPath: string = "";
+  bellCurveStrokePath: string = "";
+  bellCurveMarkers: { dotX: number; dotY: number; labelX: number; key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; color: string }[] = [];
+
+  private computeDynamicBellCurve(raw: { btm01: number; btm1: number; bottom5: number; bottom10: number; median: number; top10: number; top5: number }): void {
     const baseY = 54;
-    const peakY = 8;
-    const amp = baseY - peakY;
-    // Monotonic quantile anchors spaced evenly across 640px for zero label overlap
-    const knots: { x: number; z: number; key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; color: string }[] = [
-      { x: 46,  z: -3.09, key: "btm01",    pct: "0.1%",  color: "#fb7185" },
-      { x: 126, z: -2.33, key: "btm1",     pct: "1%",    color: "#f87171" },
-      { x: 206, z: -1.96, key: "bottom5",  pct: "2.5%",  color: "#f87171" },
-      { x: 288, z: -1.28, key: "bottom10", pct: "10%",   color: "#fca5a5" },
-      { x: 384, z:  0.00, key: "median",   pct: "50%",   color: "#fde047" },
-      { x: 486, z:  1.28, key: "top10",    pct: "90%",   color: "#60a5fa" },
-      { x: 584, z:  1.96, key: "top5",     pct: "97.5%", color: "#93c5fd" }
-    ];
-    const zAtX = (x: number): number => {
-      if (x <= knots[0].x) return knots[0].z - (knots[0].x - x) * 0.015;
-      const last = knots[knots.length - 1];
-      if (x >= last.x) return last.z + (x - last.x) * 0.02;
-      for (let i = 0; i < knots.length - 1; i++) {
-        if (x >= knots[i].x && x <= knots[i + 1].x) {
-          const t = (x - knots[i].x) / (knots[i + 1].x - knots[i].x);
-          return knots[i].z + (knots[i + 1].z - knots[i].z) * t;
-        }
-      }
-      return 0;
+    const minX = 14;
+    const maxX = 626;
+    const labelXs: Record<string, number> = {
+      btm01: 46, btm1: 126, bottom5: 206, bottom10: 288, median: 384, top10: 486, top5: 584
     };
-    const yAtZ = (z: number) => +(baseY - amp * Math.exp(-0.5 * z * z)).toFixed(2);
-    const pts: string[] = [];
-    for (let x = 14; x <= 626; x += 6) {
-      pts.push(`${x},${yAtZ(zAtX(x))}`);
+    const meta: { key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; z: number; color: string }[] = [
+      { key: "btm01",    pct: "0.1%",  z: -3.09, color: "#fb7185" },
+      { key: "btm1",     pct: "1%",    z: -2.33, color: "#f87171" },
+      { key: "bottom5",  pct: "2.5%",  z: -1.96, color: "#f87171" },
+      { key: "bottom10", pct: "10%",   z: -1.28, color: "#fca5a5" },
+      { key: "median",   pct: "50%",   z:  0.00, color: "#fde047" },
+      { key: "top10",    pct: "90%",   z:  1.28, color: "#60a5fa" },
+      { key: "top5",     pct: "97.5%", z:  1.96, color: "#93c5fd" }
+    ];
+
+    // Fixed global log-dollar axis across the full horizon so the ENTIRE bell curve
+    // physically translates rightward AND widens as wealth grows from Age 34 -> 85!
+    const med = Math.max(1000, raw.median || 1000);
+    const lo10 = Math.max(1000, Math.min(med, raw.bottom10 || med));
+    const hi90 = Math.max(med, raw.top10 || med);
+    const lo025 = Math.max(1000, Math.min(lo10, raw.bottom5 || lo10));
+    const hi975 = Math.max(hi90, raw.top5 || hi90);
+
+    let globalMin = lo025;
+    let globalMax = hi975;
+    if (this.lastDensitySeries && this.lastDensitySeries.p50.length > 1) {
+      const ds = this.lastDensitySeries;
+      let gLo = Infinity;
+      let gHi = 0;
+      for (let i = 0; i < ds.p50.length; i++) {
+        const m = Math.max(1000, ds.p50[i] || 1000);
+        const lo = Math.max(1000, ds.q025[i] || m * 0.5);
+        const hi = Math.max(m, ds.q975[i] || m * 1.1);
+        if (lo < gLo) gLo = lo;
+        if (hi > gHi) gHi = hi;
+      }
+      if (Number.isFinite(gLo) && gHi > gLo) {
+        globalMin = gLo * 0.85;
+        globalMax = gHi * 1.12;
+      }
     }
-    const strokePath = `M ${pts[0]} L ${pts.slice(1).join(" L ")}`;
-    const fillPath = `M 14,${baseY} L ${pts.join(" L ")} L 626,${baseY} Z`;
-    const markers = knots.map(k => ({
-      ...k,
-      y: yAtZ(k.z)
-    }));
-    return { baseY, peakY, strokePath, fillPath, markers };
-  })();
-  readonly bellCurveFillPath = this.bellCurveGeometry.fillPath;
-  readonly bellCurveStrokePath = this.bellCurveGeometry.strokePath;
-  readonly bellCurveMarkers = this.bellCurveGeometry.markers;
+    const logMin = Math.log(Math.max(1000, globalMin));
+    const logMax = Math.log(Math.max(globalMin * 1.2, globalMax));
+    const logSpan = Math.max(0.15, logMax - logMin);
+    const xOf = (v: number) => minX + ((Math.log(Math.max(1000, v)) - logMin) / logSpan) * (maxX - minX);
+
+    const peakX = +Math.max(minX + 18, Math.min(maxX - 18, xOf(med))).toFixed(1);
+    const sigPxL = Math.max(7, (xOf(med) - xOf(lo10)) / 1.2816);
+    const sigPxR = Math.max(7, (xOf(hi90) - xOf(med)) / 1.2816);
+
+    // Peak height subtly drops as distribution widens (visual area conservation)
+    const spreadRatio = Math.max(0, Math.min(1, Math.log(hi975 / lo025) / logSpan));
+    const amp = +(48 - 18 * spreadRatio).toFixed(2);
+    const yAtX = (x: number) => {
+      const dx = x - peakX;
+      const sig = dx < 0 ? sigPxL : sigPxR;
+      const z = dx / sig;
+      return +(baseY - amp * Math.exp(-0.5 * z * z)).toFixed(2);
+    };
+    const pts: string[] = [];
+    for (let x = minX; x <= maxX; x += 4) {
+      pts.push(`${x},${yAtX(x)}`);
+    }
+    this.bellCurveStrokePath = `M ${pts[0]} L ${pts.slice(1).join(" L ")}`;
+    this.bellCurveFillPath = `M ${minX},${baseY} L ${pts.join(" L ")} L ${maxX},${baseY} Z`;
+
+    this.bellCurveMarkers = meta.map(m => {
+      const sig = m.z < 0 ? sigPxL : sigPxR;
+      const dotX = +Math.max(minX + 4, Math.min(maxX - 4, peakX + m.z * sig)).toFixed(1);
+      return {
+        dotX,
+        dotY: yAtX(dotX),
+        labelX: labelXs[m.key],
+        key: m.key,
+        pct: m.pct,
+        color: m.color
+      };
+    });
+  }
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string } | null = null;
   private lastAnnualSeries: { ages: number[]; tfsa: number[]; rrsp: number[]; marg: number[]; taxes: number[] } | null = null;
@@ -1297,18 +1340,52 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   private async runProgressiveMonteCarlo(seq: number): Promise<void> {
     if (!this.inputData || !this.result?.densityCloud) return;
-    const tiers = [120, 200, 300, 420];
-    const getMetrics = (res: any) => {
-      const p50: number[] = res?.densityCloud?.mpcQuantiles?.p50 || res?.densityCloud?.rlQuantiles?.p50 || [];
-      const q025: number[] = res?.densityCloud?.mpcQuantiles?.p025 || res?.densityCloud?.rlQuantiles?.p025 || p50;
-      const endP50 = p50[p50.length - 1] || 0;
-      const minQ025 = q025.length ? Math.min(...q025) : 0;
-      return { endP50, minQ025 };
+    const tiers = [120, 200, 320, 480, 700, 1000, 1400, 1900];
+    const getBands = (res: any): number[][] => {
+      const dc = res?.densityCloud?.mpcQuantiles || res?.densityCloud?.rlQuantiles || {};
+      const p50: number[] = dc.p50 || [];
+      const q90: number[] = dc.p90 || p50;
+      const q10: number[] = dc.p10 || p50;
+      const q975: number[] = dc.p975 || q90;
+      const q025: number[] = dc.p025 || q10;
+      return [p50, q90, q10, q975, q025];
     };
-    let prev = getMetrics(this.result);
+    // Measure visual delta across every year & every quantile band (not just endpoints)
+    const computeMaxDelta = (prev: number[][], cur: number[][]): number => {
+      let sumDelta = 0;
+      let count = 0;
+      for (let b = 0; b < Math.min(prev.length, cur.length); b++) {
+        const a = prev[b];
+        const c = cur[b];
+        const n = Math.min(a.length, c.length);
+        for (let i = 1; i < n; i++) {
+          const denom = Math.max(50_000, Math.abs(a[i] || 0));
+          sumDelta += Math.abs((c[i] || 0) - (a[i] || 0)) / denom;
+          count++;
+        }
+      }
+      return count > 0 ? sumDelta / count : 1;
+    };
+    // Measure curve squiggliness (normalized mean second derivative across bands)
+    const computeRoughness = (bands: number[][]): number => {
+      let total = 0;
+      let count = 0;
+      for (const arr of bands) {
+        for (let i = 1; i < arr.length - 1; i++) {
+          const y = Math.max(50_000, Math.abs(arr[i] || 0));
+          const curv = Math.abs((arr[i - 1] || 0) - 2 * (arr[i] || 0) + (arr[i + 1] || 0)) / y;
+          total += curv;
+          count++;
+        }
+      }
+      return count > 0 ? total / count : 0;
+    };
+
+    let prevBands = getBands(this.result);
     this.mcRefiningActive = true;
+    let consecutiveStable = 0;
     for (const nPaths of tiers) {
-      await new Promise(r => setTimeout(r, 80));
+      await new Promise(r => setTimeout(r, 60));
       if (seq !== this.mcRefineSeq || !this.inputData) {
         this.mcRefiningActive = false;
         return;
@@ -1322,16 +1399,20 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           this.mcRefiningActive = false;
           return;
         }
-        const cur = getMetrics(nextRes);
-        const dP50 = prev.endP50 > 0 ? Math.abs(cur.endP50 - prev.endP50) / prev.endP50 : 1;
-        const dLow = prev.minQ025 > 0 ? Math.abs(cur.minQ025 - prev.minQ025) / prev.minQ025 : 1;
+        const curBands = getBands(nextRes);
+        const meanDelta = computeMaxDelta(prevBands, curBands);
+        const roughness = computeRoughness(curBands);
         this.result = nextRes;
         this.pathComparison = nextRes.pathComparison;
         this.buildCombinedAnnualRows();
         this.renderBurndownChart();
-        prev = cur;
-        if (dP50 < 0.01 && dLow < 0.01) {
-          break;
+        prevBands = curBands;
+        // Stop only once curve is both smooth AND converged (or safety ceiling reached)
+        if (meanDelta < 0.009 && roughness < 0.032) {
+          consecutiveStable++;
+          if (consecutiveStable >= 1 && nPaths >= 200) break;
+        } else {
+          consecutiveStable = 0;
         }
       } catch {
         break;
@@ -2289,6 +2370,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     };
     const p1Val = calcExtremeTail(p50[idx], q025[idx], 2.326);
     const p01Val = calcExtremeTail(p50[idx], q025[idx], 3.090);
+    this.computeDynamicBellCurve({ btm01: p01Val, btm1: p1Val, bottom5: q025[idx], bottom10: q10[idx], median: p50[idx], top10: q90[idx], top5: q975[idx] });
 
     const fmtVal = (raw: number) => {
       const n = Number(raw) || 0;
