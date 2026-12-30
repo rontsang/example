@@ -1041,3 +1041,25 @@ form::after {
   border-color: rgba(255, 102, 102, 0.2);
 }
 
+
+.balance-item.balance-subitem {
+  margin-top: -5px;
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 2px solid #2e2c28;
+}
+.balance-item.balance-subitem label {
+  font-size: 12.5px;
+  color: #9e9b95;
+}
+.balance-item.balance-subitem .sub-branch {
+  color: #60a5fa;
+  font-weight: 700;
+  margin-right: 4px;
+}
+.balance-item.balance-subitem input {
+  height: 32px;
+  font-size: 13.5px;
+  background: #141310;
+  border-color: #2a2824;
+}
