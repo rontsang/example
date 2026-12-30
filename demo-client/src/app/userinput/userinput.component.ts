@@ -66,7 +66,10 @@ export class UserInputComponent implements OnInit, OnDestroy {
     floorLockGuardrail: new FormControl(FORM_CONFIG.defaults.floorLockGuardrail),
     maritalStatus: new FormControl(FORM_CONFIG.defaults.maritalStatus),
     safetyMode: new FormControl(FORM_CONFIG.defaults.safetyMode),
-    enableSpendingSmile: new FormControl(FORM_CONFIG.defaults.enableSpendingSmile)
+    enableSpendingSmile: new FormControl(FORM_CONFIG.defaults.enableSpendingSmile),
+    enableDividendStability: new FormControl(FORM_CONFIG.defaults.enableDividendStability),
+    enableBuybackYield: new FormControl(FORM_CONFIG.defaults.enableBuybackYield),
+    enableTailRiskShield: new FormControl(FORM_CONFIG.defaults.enableTailRiskShield)
   });
   currentValue = 0;
   isDeterministicView = false;
@@ -77,7 +80,19 @@ export class UserInputComponent implements OnInit, OnDestroy {
   spendPctOfNetWorth: number = 4.0;
   spendMinAmount: number = 50000;
   spendMaxAmount: number = 250000;
+  incomeNotes: string = '';
+  showIncomeNotes: boolean = false;
   private isOptimizerView = true;
+
+  onIncomeNotesChange(): void {
+    try {
+      localStorage.setItem('northrunway_income_notes_v1', this.incomeNotes);
+    } catch {}
+  }
+
+  toggleIncomeNotes(): void {
+    this.showIncomeNotes = !this.showIncomeNotes;
+  }
   private hasSurplus = false;
 
   get startingNetWorth(): number {
@@ -351,6 +366,13 @@ export class UserInputComponent implements OnInit, OnDestroy {
       }
     });
 
+    try {
+      const savedNotes = localStorage.getItem('northrunway_income_notes_v1');
+      if (savedNotes !== null) {
+        this.incomeNotes = savedNotes;
+        if (savedNotes.trim().length > 0) this.showIncomeNotes = true;
+      }
+    } catch {}
     try {
       const savedMode = localStorage.getItem('northrunway_spend_mode_v1');
       if (savedMode === 'amount' || savedMode === 'pct') this.spendMode = savedMode;

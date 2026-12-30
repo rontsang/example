@@ -48,9 +48,24 @@
         <input type="number" id="lifeExpInput" min="30" max="115" step="1" formControlName="lifeExpectancy">
     </div>
       <div class="col">
-        <label for="incomeNumber">Income <span class="info-icon" data-tooltip="Your annual non-portfolio taxable income (e.g. salary, pension, CPP/OAS).">i</span></label>
+        <label for="incomeNumber">
+          Income
+          <span class="info-icon" data-tooltip="Your annual non-portfolio taxable income (e.g. salary, pension, CPP/OAS).">i</span>
+          <button type="button" class="note-toggle-btn" [class.has-note]="incomeNotes.trim().length > 0" (click)="toggleIncomeNotes()" title="Add/view income notes">
+            {{ showIncomeNotes ? 'Hide' : (incomeNotes.trim().length > 0 ? 'Note' : '+ Note') }}
+          </button>
+        </label>
         <input appCurrencyFormat type="text" id="incomeNumber" formControlName="income">
-    </div>
+      </div>
+      <div class="income-notes-wrap" *ngIf="showIncomeNotes">
+        <textarea
+          class="income-notes-box"
+          rows="2"
+          [(ngModel)]="incomeNotes"
+          [ngModelOptions]="{standalone: true}"
+          (input)="onIncomeNotesChange()"
+          placeholder="e.g. $15k part-time + $1.6k CWB + $1.4k OTB/GST..."></textarea>
+      </div>
       <div class="col spend-col">
         <label for="amountPerYearNumber">
           Total Spend
@@ -71,12 +86,12 @@
           <input type="number" min="0" step="1000" [(ngModel)]="spendMinAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
         </label>
         <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:#9a9790;">
-          Max $/yr (0=?)
+          Max $/yr (0=&infin;)
           <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
         </label>
       </div>
       <div class="spend-pct-hint" *ngIf="spendMode === 'pct'">
-        = ${{ userForm.get('amountPerYear')?.value | number:'1.0-0' }}/yr now ? scales with wealth (clamped Min?Max)
+        = ${{ userForm.get('amountPerYear')?.value | number:'1.0-0' }}/yr now &middot; scales with wealth (clamped Min&ndash;Max)
       </div>
     </div>
   </div>
@@ -301,6 +316,21 @@
         </label>
         <button type="button" class="add-rule-btn" (click)="addLifeEvent()">+ Event</button>
     </div>
+
+      <label class="safety-checkbox-label" style="margin-top:2px;">
+        <input type="checkbox" formControlName="enableDividendStability" class="safety-checkbox">
+        <span>Spend dividends first (crash-stable + DTC) <span class="info-icon tooltip-left" data-tooltip="Models sticky corporate dividends during crashes (max -6%/yr dip vs -25% share drops), spends TFSA & Non-Reg dividends before selling shares, and applies the exact CRA 38% gross-up & Federal/Provincial Eligible Dividend Tax Credit (DTC).">i</span></span>
+      </label>
+
+      <label class="safety-checkbox-label" style="margin-top:2px;">
+        <input type="checkbox" formControlName="enableBuybackYield" class="safety-checkbox">
+        <span>Factor in buybacks (event-volatile, spend 1st) <span class="info-icon tooltip-left" data-tooltip="Adds net corporate share buyback yield (~0.6%–2.0% by ETF) as synthetic cashflow spent right after dividends. Models pro-cyclical event volatility: -55% in severe crashes (<-18%), -25% in mild bears, +20% in booms. Only the capital-gain slice is taxed at 50% in Non-Reg.">i</span></span>
+      </label>
+
+      <label class="safety-checkbox-label" style="margin-top:2px;">
+        <input type="checkbox" formControlName="enableTailRiskShield" class="safety-checkbox">
+        <span>Tail-risk shield (2yr Cash + Bond Tent + Gold/RRB) <span class="info-icon tooltip-left" data-tooltip="Protects Bottom 2.5% crashes: (1) Dedicated 2-yr CASH.TO wedge drawn only in down years & refilled in booms, (2) 7-yr Bond Tent tapering 35%→0% to defeat early sequence risk, (3) 10% CGL Gold + 5% XRB Real Return Bonds uncorrelated sleeve.">i</span></span>
+      </label>
 
       <div class="life-event-headers" *ngIf="lifeEvents.length > 0">
         <span class="ev-hdr-label">Event</span>

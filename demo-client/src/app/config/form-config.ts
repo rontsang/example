@@ -22,7 +22,10 @@ export const FORM_CONFIG = {
     floorLockGuardrail: false,
     maritalStatus: 'single',
     safetyMode: 'standard',
-    enableSpendingSmile: false
+    enableSpendingSmile: false,
+    enableDividendStability: true,
+    enableBuybackYield: true,
+    enableTailRiskShield: true
   },
   sliders: {
     tfsaAmount: {
