@@ -54,3 +54,7 @@ To prevent drift between GitHub and Notion on any machine:
    - Update `docs/NORTHRUNWAY_SOURCE_OF_TRUTH.md` and this `SKILL.md` if any invariant/file changed.
    - Fetch Notion page `442c68ac-4d29-814a-961f-cde553fa09e9` and update it via `notion-update-page` to match `docs/NORTHRUNWAY_SOURCE_OF_TRUTH.md` verbatim.
    - Treat `docs/NORTHRUNWAY_SOURCE_OF_TRUTH.md` (git) as authoritative for code/test facts and the Notion page as authoritative for roadmap tasks & notes.
+
+## Commit & Screenshot Protocol
+1. **One Change = One Commit:** Keep git history atomic — make a separate, focused commit for each discrete feature, bug fix, or UI tweak rather than bundling unrelated changes together.
+2. **Screenshot on Every Commit:** Before committing UI changes, capture a fresh screenshot of `http://localhost:4201/` into `docs/screenshots/<YYYY-MM-DD>_<short-slug>.png` (or overwrite `docs/screenshots/latest.png` + timestamped copy) and include it in the commit so visual regressions are immediately traceable in git history.
