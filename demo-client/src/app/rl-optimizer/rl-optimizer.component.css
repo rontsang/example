@@ -317,12 +317,12 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  background: #141310;
-  border: 1px solid #2e2c28;
-  border-radius: 9px;
-  padding: 8px 12px;
-  margin-bottom: 6px;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0 0 6px 0;
+  margin-bottom: 4px;
 }
 
 .ssb-left {
@@ -428,14 +428,15 @@
 
 .chart-readout-strip {
   flex-shrink: 0;
-  margin-top: 8px;
-  padding: 9px 12px;
-  height: 82px;
-  overflow: hidden;
+  margin-top: 10px;
+  padding: 4px 0 0 0;
+  height: auto;
+  min-height: 74px;
+  overflow: visible;
   box-sizing: border-box;
-  background: #141310;
-  border: 1px solid #2e2c28;
-  border-radius: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1312,7 +1313,7 @@
   border-radius: 6px;
   overflow: hidden;
   background: #23211d;
-  gap: 2px;
+  gap: 0;
 }
 .holdings-bar-seg {
   display: flex;
@@ -1327,4 +1328,51 @@
   overflow: hidden;
   padding: 0 6px;
   transition: width 0.2s ease;
+}
+/* Bell Curve Outcome Distribution in Chart Readout */
+.bell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.bell-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bell-subtitle {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted, #94a3b8);
+  font-weight: 600;
+}
+.bell-med-pill {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-family: "Roboto Mono", monospace;
+}
+.bell-med-pill strong {
+  color: #fde047;
+  font-weight: 700;
+  margin-left: 3px;
+}
+.bell-curve-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 92px;
+  overflow: visible;
+}
+.bell-val {
+  font-family: "Roboto Mono", monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.bell-pct {
+  font-family: "Roboto Mono", monospace;
+  font-size: 9px;
+  fill: #94a3b8;
 }
