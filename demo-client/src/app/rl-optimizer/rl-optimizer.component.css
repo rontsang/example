@@ -1376,3 +1376,18 @@
   font-size: 9px;
   fill: #94a3b8;
 }
+
+.holdings-bar-card {
+  background: #1b1916;
+  border: 1px solid #302e2a;
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.holdings-bar-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

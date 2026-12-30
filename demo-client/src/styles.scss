@@ -85,6 +85,7 @@ app-root {
 :root[data-theme] .overview-card,
 :root[data-theme] .unified-strategy-bar,
 :root[data-theme] .chart-box,
+:root[data-theme] .holdings-bar-card,
 :root[data-theme] .theme-dropdown {
   background: var(--nr-card) !important;
   border-color: var(--nr-border) !important;
@@ -244,4 +245,86 @@ app-root {
 }
 :root[data-theme="nord"] .bell-med-pill strong {
   color: #ebcb8b;
+}
+/* === NORDIC FROST FULL RELIC CLEANUP === */
+:root[data-theme="nord"] .spend-mode-toggle,
+:root[data-theme="nord"] .safety-pct-wrap,
+:root[data-theme="nord"] .spend-pct-box,
+:root[data-theme="nord"] .holdings-bar-track,
+:root[data-theme="nord"] .mc-view-pills,
+:root[data-theme="nord"] .view-toggle,
+:root[data-theme="nord"] .tab-container {
+  background: #232834 !important;
+  border-color: #3d4658 !important;
+}
+:root[data-theme="nord"] .info-icon,
+:root[data-theme="nord"] .pan-btn,
+:root[data-theme="nord"] .back-config-btn,
+:root[data-theme="nord"] .back-to-input-btn,
+:root[data-theme="nord"] .view-results-btn,
+:root[data-theme="nord"] .variance-badge-input-wrap,
+:root[data-theme="nord"] .success-target-input {
+  background: #232834 !important;
+  border-color: #3d4658 !important;
+  color: #aeb7c6 !important;
+}
+:root[data-theme="nord"] .info-icon:hover,
+:root[data-theme="nord"] .pan-btn:hover,
+:root[data-theme="nord"] .back-config-btn:hover,
+:root[data-theme="nord"] .back-to-input-btn:hover,
+:root[data-theme="nord"] .view-toggle button:hover {
+  background: #3b4252 !important;
+  color: #eceff4 !important;
+}
+:root[data-theme="nord"] .view-toggle button.active,
+:root[data-theme="nord"] .tab-container button.selected {
+  background: #3b4252 !important;
+  color: #eceff4 !important;
+}
+:root[data-theme="nord"] .strategy-card,
+:root[data-theme="nord"] .details-box,
+:root[data-theme="nord"] .chart-container,
+:root[data-theme="nord"] .sim-results,
+:root[data-theme="nord"] .monte-carlo-form,
+:root[data-theme="nord"] .monte-carlo-explanation,
+:root[data-theme="nord"] .chart-wrapper,
+:root[data-theme="nord"] .table-wrapper,
+:root[data-theme="nord"] .docs-container-viewport,
+:root[data-theme="nord"] .toast-container,
+:root[data-theme="nord"] .slider-panel,
+:root[data-theme="nord"] .stats-card,
+:root[data-theme="nord"] .regime-card,
+:root[data-theme="nord"] .mc-card {
+  background: #2c3240 !important;
+  border-color: #3d4658 !important;
+  color: #eceff4 !important;
+}
+:root[data-theme="nord"] .card-total-withdrawal,
+:root[data-theme="nord"] .withdrawal-row,
+:root[data-theme="nord"] .toast-tooltip-container,
+:root[data-theme="nord"] .code-block,
+:root[data-theme="nord"] .docs-code,
+:root[data-theme="nord"] .burndown-table th,
+:root[data-theme="nord"] .docs-table th {
+  background: #232834 !important;
+  border-color: #3d4658 !important;
+}
+:root[data-theme="nord"] .burndown-table td,
+:root[data-theme="nord"] .docs-table td,
+:root[data-theme="nord"] .docs-h1,
+:root[data-theme="nord"] .docs-hr,
+:root[data-theme="nord"] .tax-row,
+:root[data-theme="nord"] .tax-row.total-row,
+:root[data-theme="nord"] .explanation-header {
+  border-color: #3d4658 !important;
+}
+:root[data-theme="nord"] textarea,
+:root[data-theme="nord"] .income-note-input {
+  background: #232834 !important;
+  border-color: #3d4658 !important;
+  color: #eceff4 !important;
+}
+:root[data-theme="nord"] .spinner {
+  border-color: #3d4658 !important;
+  border-top-color: #88c0d0 !important;
 }
