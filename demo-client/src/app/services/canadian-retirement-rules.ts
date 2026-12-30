@@ -469,3 +469,131 @@ export function evaluateEstateAtDeath(params: {
   };
 }
 
+/**
+ * Provincial Enhanced Eligible Dividend Tax Credit (DTC) rates as % of the 1.38x grossed-up dividend (2025/2026 CRA).
+ */
+const PROVINCIAL_ELIGIBLE_DTC_RATE: Record<string, number> = {
+  Ontario: 0.1000,
+  'British Columbia': 0.1200,
+  Alberta: 0.0812,
+  Quebec: 0.1170,
+  Manitoba: 0.0800,
+  Saskatchewan: 0.1100,
+  'Nova Scotia': 0.0885,
+  'New Brunswick': 0.1400,
+  'Prince Edward Island': 0.1050,
+  'Newfoundland and Labrador': 0.0630,
+  Yukon: 0.1202,
+  'Northwest Territories': 0.1150,
+  Nunavut: 0.0551
+};
+
+export const FEDERAL_ELIGIBLE_DTC_RATE = 0.150198; // 6/11 of 38% gross-up = 15.0198% of grossed-up amount
+export const ELIGIBLE_DIVIDEND_GROSS_UP = 1.38;
+
+export interface CanadianDividendCreditResult {
+  cashDividend: number;
+  grossedUpAmount: number;
+  federalCredit: number;
+  provincialCredit: number;
+  totalCredit: number;
+}
+
+/**
+ * Computes exact CRA Eligible Canadian Dividend gross-up (38%) and combined Federal + Provincial
+ * Enhanced Dividend Tax Credit (DTC). Note: grossedUpAmount still counts toward CRA Line 23400
+ * Net World Income (and OAS clawback), while totalCredit directly reduces tax payable.
+ */
+export function computeCanadianDividendTaxCredit(
+  eligibleCashDividend: number,
+  province: string = 'Ontario'
+): CanadianDividendCreditResult {
+  const cash = Math.max(0, Number(eligibleCashDividend) || 0);
+  if (cash <= 0) {
+    return { cashDividend: 0, grossedUpAmount: 0, federalCredit: 0, provincialCredit: 0, totalCredit: 0 };
+  }
+  const grossedUpAmount = cash * ELIGIBLE_DIVIDEND_GROSS_UP;
+  const provRate = PROVINCIAL_ELIGIBLE_DTC_RATE[province] ?? 0.1000;
+  const federalCredit = grossedUpAmount * FEDERAL_ELIGIBLE_DTC_RATE;
+  const provincialCredit = grossedUpAmount * provRate;
+  return {
+    cashDividend: cash,
+    grossedUpAmount,
+    federalCredit,
+    provincialCredit,
+    totalCredit: federalCredit + provincialCredit
+  };
+}
+
+/**
+ * Models real-world broad-market dividend stability during crashes:
+ * Share prices can fall 25–35% in a bear market, while aggregate corporate dividends
+ * typically dip at most ~5–8% (sticky per-share payouts).
+ * - In up/normal markets: dividend cashflow scales naturally with balance * yield.
+ * - In crash years (marketReturn < 0): floor at 94% of prior year's dividend cashflow
+ *   (capped so yield never exceeds 12% of a nearly depleted account).
+ */
+export function computeStickyCrashDividend(
+  prevAnnualDiv: number,
+  currentBalance: number,
+  dividendYield: number,
+  marketReturn: number
+): number {
+  if (currentBalance <= 1 || dividendYield <= 0) return 0;
+  const naturalDiv = currentBalance * dividendYield;
+  if (prevAnnualDiv <= 0 || marketReturn >= 0) {
+    return naturalDiv;
+  }
+  // Crash year: dividend is sticky (max ~6% cut per crash year, capped at 10% of remaining balance)
+  const stickyFloor = Math.min(prevAnnualDiv * 0.94, currentBalance * 0.10);
+  return Math.max(naturalDiv, stickyFloor);
+}
+
+export type BuybackEventRegime = 'severe_crash' | 'mild_bear' | 'normal' | 'boom';
+
+export interface BuybackEventResult {
+  regime: BuybackEventRegime;
+  multiplier: number;
+  effectiveBuybackYield: number;
+  harvestableCash: number;
+}
+
+/**
+ * Models real-world corporate share buyback volatility across market events:
+ * Unlike sticky dividends (-6% max dip), buybacks are highly pro-cyclical:
+ * - Severe crash (return < -18%, e.g. 2008 GFC / 2001–02): companies hoard cash -> buybacks drop -55% (0.45x)
+ * - Mild bear / inflation shock (-18% to -3%, e.g. 2022): buybacks pull back -25% (0.75x)
+ * - Normal market (-3% to +14%): 1.00x baseline buyback yield
+ * - Boom (> +14%): flush corporate cashflows -> buybacks expand +20% (1.20x)
+ */
+export function computeEventAdjustedBuybackCashflow(
+  currentBalance: number,
+  baseBuybackYield: number,
+  marketReturn: number
+): BuybackEventResult {
+  if (currentBalance <= 1 || baseBuybackYield <= 0) {
+    return { regime: 'normal', multiplier: 1.0, effectiveBuybackYield: 0, harvestableCash: 0 };
+  }
+  let regime: BuybackEventRegime = 'normal';
+  let multiplier = 1.0;
+  if (marketReturn < -0.18) {
+    regime = 'severe_crash';
+    multiplier = 0.45;
+  } else if (marketReturn < -0.03) {
+    regime = 'mild_bear';
+    multiplier = 0.75;
+  } else if (marketReturn > 0.14) {
+    regime = 'boom';
+    multiplier = 1.20;
+  }
+  const effectiveBuybackYield = baseBuybackYield * multiplier;
+  return {
+    regime,
+    multiplier,
+    effectiveBuybackYield,
+    harvestableCash: currentBalance * effectiveBuybackYield
+  };
+}
+
+
+

@@ -13,7 +13,7 @@
  *   - Canada CPI: Statistics Canada annual CPI inflation (1985–2024).
  */
 
-export type VanguardTicker = 'VEQT' | 'VGRO' | 'VBAL' | 'VCNS' | 'VAB' | 'VSC' | 'VFV' | 'VCN' | 'VOO' | 'HXS' | 'CASH';
+export type VanguardTicker = 'VEQT' | 'VGRO' | 'VBAL' | 'VCNS' | 'VAB' | 'VSC' | 'VFV' | 'VCN' | 'VOO' | 'HXS' | 'CASH' | 'CGL' | 'XRB';
 export type HistoricalWindowId = 'modern_40yr' | 'stress_25yr' | 'recent_15yr';
 export type CanadianAccountBucket = 'tfsa' | 'rrsp' | 'nonreg';
 
@@ -30,6 +30,8 @@ export interface VanguardEtfSpec {
   mixLabel: string;
   mer: number;
   dividendYield: number;
+  /** Historical average net share buyback yield (decimal, e.g. 0.020 = 2.0% for S&P 500) */
+  buybackYield?: number;
   eligibleCanadianDivPct: number;
   usDividendWeight?: number; // Fraction of dividend subject to 15% IRS FWT
   usListed?: boolean;        // True for US-domiciled ETFs (e.g. VOO) exempt from 15% FWT in RRSP under Canada-US Treaty
@@ -169,6 +171,28 @@ const HXS_RET = HISTORICAL_YEARS.map((_, i) =>
 const CASH_RET = HISTORICAL_YEARS.map((_, i) =>
   Number(Math.max(0.012, Math.min(0.055, HISTORICAL_CANADA_CPI[i] + 0.008)).toFixed(4))
 );
+// CGL: Gold Bullion in CAD (1985–2024, net ~0.55% MER — uncorrelated tail hedge: +27.9% in 2008, +7.2% in 2022)
+const CGL_RET: number[] = [
+  0.118, 0.194, 0.165, -0.220, -0.052,
+  -0.028, -0.105, 0.021, 0.225, 0.036,
+  -0.020, -0.041, -0.181, 0.064, -0.050,
+  -0.021, 0.088, 0.237, -0.018, -0.020,
+  0.141, 0.228, 0.114, 0.279, 0.082,
+  0.225, 0.125, 0.042, -0.231, 0.075,
+  0.073, 0.050, 0.054, 0.068, 0.124,
+  0.221, -0.044, 0.067, 0.104, 0.375
+];
+// XRB: Canadian Real Return / Inflation-Linked Bonds (1985–2024, CPI-protected principal + real coupon)
+const XRB_RET: number[] = [
+  0.072, 0.068, 0.048, 0.058, 0.075,
+  0.062, 0.095, 0.042, 0.082, -0.021,
+  0.091, 0.058, 0.054, 0.046, 0.015,
+  0.088, 0.064, 0.096, 0.071, 0.074,
+  0.068, 0.018, 0.024, 0.022, 0.128,
+  0.094, 0.168, 0.024, -0.126, 0.121,
+  0.024, 0.024, 0.005, -0.003, 0.076,
+  0.124, 0.014, -0.085, 0.020, 0.038
+];
 
 function statsOf(arr: number[]): { mean: number; std: number } {
   const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
@@ -183,6 +207,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '100% Global Equity (30/45/25)',
     mer: 0.0024,
     dividendYield: 0.017,
+    buybackYield: 0.015,
     eligibleCanadianDivPct: 0.35,
     histMean: statsOf(VEQT_RET).mean,
     histStd: statsOf(VEQT_RET).std,
@@ -194,6 +219,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '80% Equity / 20% Bond',
     mer: 0.0024,
     dividendYield: 0.021,
+    buybackYield: 0.012,
     eligibleCanadianDivPct: 0.28,
     histMean: statsOf(VGRO_RET).mean,
     histStd: statsOf(VGRO_RET).std,
@@ -205,6 +231,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '60% Equity / 40% Bond',
     mer: 0.0024,
     dividendYield: 0.025,
+    buybackYield: 0.009,
     eligibleCanadianDivPct: 0.22,
     histMean: statsOf(VBAL_RET).mean,
     histStd: statsOf(VBAL_RET).std,
@@ -216,6 +243,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '40% Equity / 60% Bond',
     mer: 0.0024,
     dividendYield: 0.028,
+    buybackYield: 0.006,
     eligibleCanadianDivPct: 0.15,
     histMean: statsOf(VCNS_RET).mean,
     histStd: statsOf(VCNS_RET).std,
@@ -249,6 +277,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '100% US S&P 500',
     mer: 0.0009,
     dividendYield: 0.012,
+    buybackYield: 0.020,
     eligibleCanadianDivPct: 0.0,
     usDividendWeight: 1.0,
     histMean: statsOf(VFV_RET).mean,
@@ -261,6 +290,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '100% Canadian Equity (DTC)',
     mer: 0.0005,
     dividendYield: 0.031,
+    buybackYield: 0.008,
     eligibleCanadianDivPct: 1.0,
     usDividendWeight: 0.0,
     histMean: statsOf(VCN_RET).mean,
@@ -273,6 +303,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '100% US S&P 500 (USD)',
     mer: 0.0003,
     dividendYield: 0.013,
+    buybackYield: 0.020,
     eligibleCanadianDivPct: 0.0,
     usDividendWeight: 1.0,
     usListed: true,
@@ -286,6 +317,7 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     mixLabel: '100% US S&P 500 Swap (Non-Reg)',
     mer: 0.0060,
     dividendYield: 0.0,
+    buybackYield: 0.020,
     eligibleCanadianDivPct: 0.0,
     usDividendWeight: 0.0,
     corporateClassSwap: true,
@@ -304,11 +336,37 @@ export const VANGUARD_ETFS: Record<VanguardTicker, VanguardEtfSpec> = {
     histMean: statsOf(CASH_RET).mean,
     histStd: statsOf(CASH_RET).std,
     annualReturns: CASH_RET
+  },
+  CGL: {
+    ticker: 'CGL',
+    name: 'iShares Gold Bullion ETF (CAD Tail Hedge)',
+    mixLabel: '100% Physical Gold (Uncorrelated)',
+    mer: 0.0055,
+    dividendYield: 0.0,
+    buybackYield: 0.0,
+    eligibleCanadianDivPct: 0.0,
+    usDividendWeight: 0.0,
+    histMean: statsOf(CGL_RET).mean,
+    histStd: statsOf(CGL_RET).std,
+    annualReturns: CGL_RET
+  },
+  XRB: {
+    ticker: 'XRB',
+    name: 'iShares Canadian Real Return Bond ETF (CPI-Linked)',
+    mixLabel: '100% Inflation-Linked Bonds',
+    mer: 0.0039,
+    dividendYield: 0.032,
+    buybackYield: 0.0,
+    eligibleCanadianDivPct: 0.0,
+    usDividendWeight: 0.0,
+    histMean: statsOf(XRB_RET).mean,
+    histStd: statsOf(XRB_RET).std,
+    annualReturns: XRB_RET
   }
 };
 
 export const VANGUARD_TICKER_LIST: VanguardTicker[] = [
-  'VEQT', 'VGRO', 'VBAL', 'VCNS', 'VAB', 'VSC', 'VFV', 'VCN', 'VOO', 'HXS', 'CASH'
+  'VEQT', 'VGRO', 'VBAL', 'VCNS', 'VAB', 'VSC', 'VFV', 'VCN', 'VOO', 'HXS', 'CASH', 'CGL', 'XRB'
 ];
 
 /**

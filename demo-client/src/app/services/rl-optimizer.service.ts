@@ -28,6 +28,7 @@ import {
   EstateRoutingBreakdown,
   evaluateEstateAtDeath,
   computeMaxDrawdownPct,
+  computeEventAdjustedBuybackCashflow,
   computeOasClawback,
   computeTailRiskMetrics,
   findParetoOptimalIds,
@@ -48,6 +49,9 @@ export interface RlConfig {
   protectPrincipalP10?: boolean;
   lifeEvents?: LifeEvent[];
   enableSpendingSmile?: boolean;
+  enableDividendStability?: boolean;
+  enableBuybackYield?: boolean;
+  enableTailRiskShield?: boolean;
   floorLockAmount?: number;
   spendPctConfig?: { pct: number; minAmount: number; maxAmount: number };
   learningRate?: number;
@@ -72,7 +76,11 @@ export interface AccountReturnStep {
   marg: number;
   market: number;
   cpi?: number;            // Real annual Canada CPI inflation for this step
-  histYear?: number;       // Sampled historical calendar year (2000-2024)
+  histYear?: number;
+  gold?: number;
+  rrb?: number;
+  cash?: number;
+  vsc?: number;       // Sampled historical calendar year (2000-2024)
 }
 
 export interface TrainingProgress {
@@ -377,10 +385,15 @@ export interface StepYearContext {
   benefits?: CanadianBenefitsConfig;
   lifeEvents?: LifeEvent[];
   enableSpendingSmile?: boolean;
+  enableDividendStability?: boolean;
+  enableBuybackYield?: boolean;
+  enableTailRiskShield?: boolean;
   /** Optional CPI-base floor amount ($). When set, automatically trims discretionary spending
    *  by up to 35% as portfolio approaches 115% of floor, and restores full spend once recovered. */
   floorLockAmount?: number;
   spendPctConfig?: { pct: number; minAmount: number; maxAmount: number };
+  yearIndex?: number;
+  cashWedgeRef?: { balance: number };
 }
 
 @Injectable({
@@ -486,7 +499,11 @@ export class RlOptimizerService {
             marg: rM,
             market: VANGUARD_ETFS.VEQT.annualReturns[idx],
             cpi: HISTORICAL_CANADA_CPI[idx],
-            histYear: HISTORICAL_YEARS[idx]
+            histYear: HISTORICAL_YEARS[idx],
+            gold: VANGUARD_ETFS.CGL.annualReturns[idx],
+            rrb: VANGUARD_ETFS.XRB.annualReturns[idx],
+            cash: VANGUARD_ETFS.CASH.annualReturns[idx],
+            vsc: VANGUARD_ETFS.VSC.annualReturns[idx]
           });
           y++;
         }
@@ -729,9 +746,29 @@ export class RlOptimizerService {
     annualReturn: number | AccountReturnStep,
     yearContext?: StepYearContext
   ): EnvStepDetail {
-    const rTfsa = typeof annualReturn === 'number' ? annualReturn : annualReturn.tfsa;
-    const rRrsp = typeof annualReturn === 'number' ? annualReturn : annualReturn.rrsp;
-    const rMarg = typeof annualReturn === 'number' ? annualReturn : annualReturn.marg;
+    let rTfsa = typeof annualReturn === 'number' ? annualReturn : annualReturn.tfsa;
+    let rRrsp = typeof annualReturn === 'number' ? annualReturn : annualReturn.rrsp;
+    let rMarg = typeof annualReturn === 'number' ? annualReturn : annualReturn.marg;
+    const rMkt = typeof annualReturn === 'number' ? annualReturn : annualReturn.market;
+    const rGold = typeof annualReturn === 'number' ? 0.06 : (annualReturn.gold ?? 0.06);
+    const rRrb = typeof annualReturn === 'number' ? 0.04 : (annualReturn.rrb ?? 0.04);
+    const rCash = typeof annualReturn === 'number' ? 0.032 : (annualReturn.cash ?? 0.032);
+    const rVsc = typeof annualReturn === 'number' ? 0.036 : (annualReturn.vsc ?? 0.036);
+    if (yearContext?.enableTailRiskShield) {
+      // #4: 15% Uncorrelated Tail Sleeve (10% CGL Gold + 5% XRB Real Return Bonds)
+      const tailBlend = 0.10 * rGold + 0.05 * rRrb;
+      rTfsa = 0.85 * rTfsa + tailBlend;
+      rRrsp = 0.85 * rRrsp + tailBlend;
+      rMarg = 0.85 * rMarg + tailBlend;
+      // #2: 7-Year Dynamic Bond Tent Glidepath (starts 35% VSC shield in Year 0, tapers linearly to 0% by Year 7)
+      const yrIdx = yearContext.yearIndex ?? 99;
+      if (yrIdx < 7) {
+        const tentW = 0.35 * (1 - yrIdx / 7);
+        rTfsa = (1 - tentW) * rTfsa + tentW * rVsc;
+        rRrsp = (1 - tentW) * rRrsp + tentW * rVsc;
+        rMarg = (1 - tentW) * rMarg + tentW * rVsc;
+      }
+    }
     const effMargGrowth = rMarg - state.dividendYield;
 
     const tfsa = state.accounts[0];
@@ -768,7 +805,11 @@ export class RlOptimizerService {
       }
     }
 
-    const totalPortfolio = tfsa.getTotalValue() + rrsp.getTotalValue() + marg.getTotalValue();
+    if (yearContext?.cashWedgeRef && yearContext.cashWedgeRef.balance > 0) {
+      yearContext.cashWedgeRef.balance *= 1 + Math.max(0.012, rCash);
+    }
+    const wedgeBalNow = yearContext?.cashWedgeRef?.balance ?? 0;
+    const totalPortfolio = tfsa.getTotalValue() + rrsp.getTotalValue() + marg.getTotalValue() + wedgeBalNow;
     if (totalPortfolio <= 0.01) {
       return {
         survivedFraction: 0,
@@ -818,6 +859,67 @@ export class RlOptimizerService {
         const ratio = (totalPortfolio - floorNominal) / Math.max(1, triggerBand - floorNominal);
         const mult = 0.65 + 0.35 * ratio;
         effectiveSpend *= mult;
+      }
+    }
+
+    // Crash-stable dividends & event-adjusted buybacks ONLY cover the net gap AFTER income + CPP + OAS
+    // (prevents needlessly draining tax-free TFSA when income/pensions already cover part of spending)
+    let tfsaDividendsUsed = 0;
+    let nonRegDivUsedForSpend = 0;
+    let buybackMargCgRealized = 0;
+    let netGapForDivBb = Math.max(0, effectiveSpend - (state.income + govBenefitsTotal));
+    if (yearContext?.enableDividendStability && netGapForDivBb > 0) {
+      nonRegDivUsedForSpend = Math.min(netGapForDivBb, margDividends);
+      const tfsaDivAvail = Math.min(tfsa.principalAmount, tfsa.getTotalValue() * Math.max(0.015, state.dividendYield));
+      const crashDivBonus = (rTfsa < -0.05 || rMarg < -0.05) ? 1.12 : 1.0;
+      tfsaDividendsUsed = Math.min(Math.max(0, netGapForDivBb - nonRegDivUsedForSpend), tfsaDivAvail * crashDivBonus, tfsa.principalAmount);
+      if (tfsaDividendsUsed > 0) {
+        tfsa.principalAmount -= tfsaDividendsUsed;
+      }
+      const coveredByDiv = nonRegDivUsedForSpend + tfsaDividendsUsed;
+      netGapForDivBb = Math.max(0, netGapForDivBb - coveredByDiv);
+      effectiveSpend = Math.max(0, effectiveSpend - coveredByDiv);
+    }
+    if (yearContext?.enableBuybackYield && netGapForDivBb > 0) {
+      const margBb = computeEventAdjustedBuybackCashflow(marg.getTotalValue(), 0.012, rMarg);
+      const takeMargBb = Math.min(netGapForDivBb, margBb.harvestableCash, marg.getTotalValue());
+      if (takeMargBb > 0) {
+        const mTot = marg.getTotalValue();
+        const cgRatio = mTot > 0 ? marg.capitalGainsAmount / mTot : 0;
+        buybackMargCgRealized = takeMargBb * cgRatio;
+        marg.capitalGainsAmount = Math.max(0, marg.capitalGainsAmount - buybackMargCgRealized);
+        marg.principalAmount = Math.max(0, marg.principalAmount - (takeMargBb - buybackMargCgRealized));
+        netGapForDivBb = Math.max(0, netGapForDivBb - takeMargBb);
+        effectiveSpend = Math.max(0, effectiveSpend - takeMargBb);
+      }
+      const tfsaBb = computeEventAdjustedBuybackCashflow(tfsa.principalAmount, 0.012, rTfsa);
+      const takeTfsaBb = Math.min(netGapForDivBb, tfsaBb.harvestableCash, tfsa.principalAmount);
+      if (takeTfsaBb > 0) {
+        tfsa.principalAmount -= takeTfsaBb;
+        netGapForDivBb = Math.max(0, netGapForDivBb - takeTfsaBb);
+        effectiveSpend = Math.max(0, effectiveSpend - takeTfsaBb);
+      }
+    }
+
+    // #1: Real 2-Yr CASH.TO Wedge — spend cash wedge FIRST in negative market years; refill in booms!
+    if (yearContext?.enableTailRiskShield && yearContext.cashWedgeRef) {
+      const wedge = yearContext.cashWedgeRef;
+      const isDownYr = rMkt < 0 || rTfsa < 0 || rMarg < 0;
+      if (isDownYr && wedge.balance > 0 && netGapForDivBb > 0) {
+        const wCash = Math.min(wedge.balance, netGapForDivBb);
+        wedge.balance -= wCash;
+        netGapForDivBb = Math.max(0, netGapForDivBb - wCash);
+        effectiveSpend = Math.max(0, effectiveSpend - wCash);
+      } else if (!isDownYr && rMkt > 0.06) {
+        const desiredWedge = 2.0 * Math.max(0, baseSpend - state.income);
+        if (wedge.balance < desiredWedge && marg.getTotalValue() > 10000) {
+          const refill = Math.min(desiredWedge - wedge.balance, marg.getTotalValue() * 0.15);
+          const mTot = marg.getTotalValue();
+          const cgR = mTot > 0 ? marg.capitalGainsAmount / mTot : 0;
+          marg.capitalGainsAmount = Math.max(0, marg.capitalGainsAmount - refill * cgR);
+          marg.principalAmount = Math.max(0, marg.principalAmount - refill * (1 - cgR));
+          wedge.balance += refill;
+        }
       }
     }
 
@@ -905,7 +1007,7 @@ export class RlOptimizerService {
       baseIncome +
       govBenefitsTotal +
       actualRrsp +
-      (actualMargCgWithdrawn + extraMargCg) * marg.capitalGainsTaxablePercentage +
+      (actualMargCgWithdrawn + extraMargCg + buybackMargCgRealized) * marg.capitalGainsTaxablePercentage +
       grossedUpDiv;
     const postTax = calculatePostTaxAmount(taxableIncome, true, state.province, grossedUpDiv, cumInf);
     const oasClawback =
@@ -914,7 +1016,7 @@ export class RlOptimizerService {
 
     // Reinvest any unspent after-tax cashflow (surplus income + CPP/OAS + forced RRIF + DRIP dividends) into Non-Reg ACB
     const netCashInHand =
-      baseIncome + govBenefitsTotal + margDividends + actualTfsa + actualRrsp + actualMarg - taxesPaid;
+      baseIncome + govBenefitsTotal + Math.max(0, margDividends - nonRegDivUsedForSpend) + actualTfsa + actualRrsp + actualMarg - taxesPaid;
     const surplusCash = netCashInHand - effectiveSpend;
     if (surplusCash > 1.0) {
       marg.principalAmount += surplusCash;
@@ -1084,6 +1186,10 @@ export class RlOptimizerService {
         benefits: config.canadianBenefits,
         lifeEvents: config.lifeEvents,
         enableSpendingSmile: config.enableSpendingSmile,
+        enableDividendStability: config.enableDividendStability,
+        enableBuybackYield: config.enableBuybackYield,
+        enableTailRiskShield: config.enableTailRiskShield,
+        yearIndex: year,
         floorLockAmount: config.floorLockAmount,
         spendPctConfig: config.spendPctConfig
       });
@@ -1253,7 +1359,9 @@ export class RlOptimizerService {
     const evalRng = createSeededRng(1337);
     const marketPaths: AccountReturnStep[][] = [];
     for (let r = 0; r < config.evalRuns; r++) {
-      marketPaths.push(this.drawMarketPath(config, evalRng));
+      // Per-path deterministic RNG so changing Life Expectancy (X-axis max) never shifts earlier years
+      const pathRng = createSeededRng(1337 + r * 7919);
+      marketPaths.push(this.drawMarketPath(config, pathRng));
     }
 
     const rlLifespans: number[] = [];
@@ -1284,9 +1392,32 @@ export class RlOptimizerService {
     for (let r = 0; r < config.evalRuns; r++) {
       const path = marketPaths[r];
 
+      const initCashWedge = (st: AccountState): { balance: number } | undefined => {
+        if (form?.enableTailRiskShield === false) return undefined;
+        const target = 2.0 * Math.max(0, st.postTaxAmountNeededPerYear - st.income);
+        let bal = 0;
+        const m = st.accounts[2];
+        if (m.getTotalValue() > 0 && target > 0) {
+          const take = Math.min(m.getTotalValue() * 0.45, target);
+          const cgR = m.capitalGainsAmount / Math.max(1, m.getTotalValue());
+          m.capitalGainsAmount = Math.max(0, m.capitalGainsAmount - take * cgR);
+          m.principalAmount = Math.max(0, m.principalAmount - take * (1 - cgR));
+          bal += take;
+        }
+        const rem = target - bal;
+        const r = st.accounts[1];
+        if (rem > 0 && r.principalAmount > 0) {
+          const take = Math.min(r.principalAmount * 0.35, rem);
+          r.principalAmount -= take;
+          bal += take;
+        }
+        return { balance: bal };
+      };
+
       // 1. Pretrained GPU Stochastic RL Policy
       {
         const state = baseState.cloneAccountState();
+        const cashWedgeRef = initCashWedge(state);
         let lastReturn = config.meanReturn;
         let lifespan = 0;
         let taxes = 0;
@@ -1321,6 +1452,11 @@ export class RlOptimizerService {
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
+            enableDividendStability: form?.enableDividendStability !== false,
+            enableBuybackYield: form?.enableBuybackYield !== false,
+            enableTailRiskShield: form?.enableTailRiskShield !== false,
+            yearIndex: year,
+            cashWedgeRef,
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined
           });
           lifespan += stepRes.survivedFraction;
@@ -1329,7 +1465,7 @@ export class RlOptimizerService {
           const endBal =
             state.accounts[0].getTotalValue() +
             state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue();
+            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
           series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
           if (stepRes.depleted) break;
         }
@@ -1341,6 +1477,7 @@ export class RlOptimizerService {
       // 2. Dynamic MPC (Year-by-Year Re-Optimizing Deterministic)
       {
         const state = baseState.cloneAccountState();
+        const cashWedgeRef = initCashWedge(state);
         let lifespan = 0;
         let taxes = 0;
         const series = new Array<number>(config.maxYears + 1).fill(0);
@@ -1357,6 +1494,11 @@ export class RlOptimizerService {
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
+            enableDividendStability: form?.enableDividendStability !== false,
+            enableBuybackYield: form?.enableBuybackYield !== false,
+            enableTailRiskShield: form?.enableTailRiskShield !== false,
+            yearIndex: year,
+            cashWedgeRef,
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined
           });
           lifespan += stepRes.survivedFraction;
@@ -1364,7 +1506,7 @@ export class RlOptimizerService {
           const endBal =
             state.accounts[0].getTotalValue() +
             state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue();
+            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
           series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
           if (stepRes.depleted) break;
         }
@@ -1376,6 +1518,7 @@ export class RlOptimizerService {
       // 3. Static Deterministic (Year-0 Schedule)
       {
         const state = baseState.cloneAccountState();
+        const cashWedgeRef = initCashWedge(state);
         let lifespan = 0;
         let taxes = 0;
         const series = new Array<number>(config.maxYears + 1).fill(0);
@@ -1401,6 +1544,11 @@ export class RlOptimizerService {
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
+            enableDividendStability: form?.enableDividendStability !== false,
+            enableBuybackYield: form?.enableBuybackYield !== false,
+            enableTailRiskShield: form?.enableTailRiskShield !== false,
+            yearIndex: year,
+
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined
           });
           lifespan += stepRes.survivedFraction;
@@ -1408,7 +1556,7 @@ export class RlOptimizerService {
           const endBal =
             state.accounts[0].getTotalValue() +
             state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue();
+            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
           series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
           if (stepRes.depleted) break;
         }
@@ -1420,6 +1568,7 @@ export class RlOptimizerService {
       // 4. Random Baseline
       {
         const state = baseState.cloneAccountState();
+        const cashWedgeRef = initCashWedge(state);
         let lifespan = 0;
         let taxes = 0;
 
@@ -2037,6 +2186,11 @@ export class RlOptimizerService {
               benefits: canadianBenefits,
               lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
               enableSpendingSmile: !!form?.enableSpendingSmile,
+            enableDividendStability: form?.enableDividendStability !== false,
+            enableBuybackYield: form?.enableBuybackYield !== false,
+            enableTailRiskShield: form?.enableTailRiskShield !== false,
+              yearIndex: y,
+
               floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined
             }
           );
@@ -2504,6 +2658,11 @@ export class RlOptimizerService {
               benefits: canadianBenefits,
               lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
               enableSpendingSmile: !!form?.enableSpendingSmile,
+            enableDividendStability: form?.enableDividendStability !== false,
+            enableBuybackYield: form?.enableBuybackYield !== false,
+            enableTailRiskShield: form?.enableTailRiskShield !== false,
+              yearIndex: y,
+
               floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: Math.max(0, Number(form?.spendMaxAmount) || 0) } : undefined
             }
           );

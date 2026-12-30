@@ -12,7 +12,10 @@
 
 import {
   DEFAULT_CANADIAN_BENEFITS,
+  computeCanadianDividendTaxCredit,
+  computeEventAdjustedBuybackCashflow,
   computeOasClawback,
+  computeStickyCrashDividend,
   computeTailRiskMetrics,
   evaluateEstateAtDeath,
   getAnnualCppBenefit,
@@ -183,10 +186,11 @@ export function generateRegimeSwitchingPaths(
   seed: number = 31415
 ): number[][] {
   const model = buildRegimeTransitionMatrix(historicalWindow);
-  const rng = seededRng(seed);
   const paths: number[][] = [];
 
   for (let p = 0; p < numPaths; p++) {
+    // Per-path deterministic seed so extending horizonYears never shifts earlier years of any path
+    const rng = seededRng(seed + p * 7919);
     const seq: number[] = [];
     // Start in Normal regime (most common) or sample slightly stressed start
     let regime: MarketRegimeId = p % 5 === 0 ? 0 : 1;
@@ -741,7 +745,12 @@ export interface UnifiedStrategyEvaluation {
   avgLifetimeTax: number;
   avgTlhTaxSaved: number;
   avgFwtSaved: number;
+  avgDtcSaved: number;
+  avgShareholderYieldFundedPct: number;
   avgRrspMeltedToTfsa: number;
+  portfolioVolatilityPct: number;
+  maxDrawdownP90Pct: number;
+  passesVolDdClamp: boolean;
   yearlyPlan: UnifiedYearlyPlan[];
   summaryBadges: string[];
 }
@@ -766,8 +775,15 @@ export interface UnifiedOptimizerParams {
   safetyRules: { amount: number; worstPct: number }[];
   lifeEvents?: LifeEvent[];
   enableSpendingSmile?: boolean;
+  /** Spend crash-stable dividends first & compute exact CRA Eligible Dividend Tax Credit (DTC) */
+  enableDividendStability?: boolean;
+  /** Factor in event-adjusted share buybacks & spend Dividends + Buybacks before selling core shares */
+  enableBuybackYield?: boolean;
   /** Optional user override for spending rule (undefined = optimize automatically) */
   forcedSpendingRule?: SpendingRuleMode;
+  /** Interactive Safety Slider clamps */
+  maxVolatilityPct?: number;
+  maxDrawdownPct?: number;
   numPaths?: number;
 }
 
@@ -929,11 +945,14 @@ export function evaluateUnifiedGenome(
 
   const targetBalances: number[] = [];
   const terminalLegacies: number[] = [];
+  const pathMaxDrawdowns: number[] = [];
   const worstRuleMinPerPath: number[][] = params.safetyRules.map(() => []);
   let survivedCount = 0;
   let totalLifetimeTaxSum = 0;
   let totalTlhSavedSum = 0;
   let totalFwtSavedSum = 0;
+  let totalDtcSavedSum = 0;
+  let totalSyFundedPctSum = 0;
   let totalMeltedSum = 0;
 
   const yearlyMeltdownSum = new Array(horizon + 1).fill(0);
@@ -966,8 +985,13 @@ export function evaluateUnifiedGenome(
     let cumInf = 1.0;
     let lifetimeTax = 0;
     let pathFwtSaved = 0;
+    let pathDtcSaved = 0;
     let pathMelted = 0;
+    let pathSyFundedSum = 0;
+    let pathNeedSum = 0;
     let survived = true;
+    let prevTfsaDiv = tfsa * (VANGUARD_ETFS[genome.tfsaEtf]?.dividendYield ?? 0.02);
+    let prevMargDiv = (margPrin + margCg) * (VANGUARD_ETFS[genome.margEtf]?.dividendYield ?? 0.02);
     const tlhState: TaxLossHarvestState = { lossCarryForward: 0, totalTaxSaved: 0 };
 
     const initTotal = tfsa + rrsp + margPrin + margCg + cashWedge;
@@ -979,6 +1003,8 @@ export function evaluateUnifiedGenome(
 
     let targetBalRecorded = initTotal;
     const ruleMinBal = params.safetyRules.map(() => initTotal);
+    let peakReal = initTotal;
+    let maxDdPath = 0;
 
     for (let y = 0; y < horizon; y++) {
       const age = params.currentAge + y;
@@ -1062,6 +1088,68 @@ export function evaluateUnifiedGenome(
       rrsp -= rrspDraw;
 
       let cashNeeded = Math.max(0, effectiveSpend + extraExpense - baseIncome - rrspDraw);
+      const initialCashNeeded = cashNeeded;
+      let syFundedThisYear = 0;
+      let margDraw = 0;
+      let realizedCg = 0;
+
+      // 1. Crash-stable dividends: spend from Non-Reg & TFSA dividends BEFORE selling shares!
+      const useDivStability = !!params.enableDividendStability;
+      const useBuybacks = !!params.enableBuybackYield;
+      const tfsaDivCash = useDivStability
+        ? computeStickyCrashDividend(prevTfsaDiv, tfsa, tSpec.dividendYield, rT)
+        : tfsa * tSpec.dividendYield;
+      const nonRegDivCash = useDivStability
+        ? computeStickyCrashDividend(prevMargDiv, margPrin + margCg, mSpec.dividendYield, rM)
+        : (margPrin + margCg) * mSpec.dividendYield;
+      prevTfsaDiv = tfsaDivCash;
+      prevMargDiv = nonRegDivCash;
+
+      if ((useDivStability || useBuybacks) && cashNeeded > 0) {
+        // Take Non-Reg cash dividends first (already taxed anyway, eligible for Canadian DTC!), then TFSA dividends (0% tax)
+        const divFromMarg = Math.min(cashNeeded, nonRegDivCash, margPrin + margCg);
+        if (divFromMarg > 0) {
+          const mTot = margPrin + margCg;
+          const cgR = mTot > 0 ? margCg / mTot : 0;
+          margCg = Math.max(0, margCg - divFromMarg * cgR);
+          margPrin = Math.max(0, margPrin - divFromMarg * (1 - cgR));
+          cashNeeded -= divFromMarg;
+          syFundedThisYear += divFromMarg;
+        }
+        const divFromTfsa = Math.min(cashNeeded, tfsaDivCash, tfsa);
+        if (divFromTfsa > 0) {
+          tfsa -= divFromTfsa;
+          cashNeeded -= divFromTfsa;
+          syFundedThisYear += divFromTfsa;
+        }
+      }
+
+      // 2. Event-adjusted Share Buybacks: pro-cyclical (-55% severe crash, -25% mild bear, +20% boom)
+      //    Harvested synthetically from Non-Reg (50% CG inclusion on gain slice only!) then TFSA (0% tax)
+      if (useBuybacks && cashNeeded > 0) {
+        const margBb = computeEventAdjustedBuybackCashflow(margPrin + margCg, mSpec.buybackYield ?? 0, rM);
+        const bbFromMarg = Math.min(cashNeeded, margBb.harvestableCash, margPrin + margCg);
+        if (bbFromMarg > 0) {
+          const mTot = margPrin + margCg;
+          const cgR = mTot > 0 ? margCg / mTot : 0;
+          const cgAmt = bbFromMarg * cgR;
+          margCg = Math.max(0, margCg - cgAmt);
+          margPrin = Math.max(0, margPrin - (bbFromMarg - cgAmt));
+          margDraw += bbFromMarg;
+          realizedCg += cgAmt;
+          cashNeeded -= bbFromMarg;
+          syFundedThisYear += bbFromMarg;
+        }
+        const tfsaBb = computeEventAdjustedBuybackCashflow(tfsa, tSpec.buybackYield ?? 0, rT);
+        const bbFromTfsa = Math.min(cashNeeded, tfsaBb.harvestableCash, tfsa);
+        if (bbFromTfsa > 0) {
+          tfsa -= bbFromTfsa;
+          cashNeeded -= bbFromTfsa;
+          syFundedThisYear += bbFromTfsa;
+        }
+      }
+      pathSyFundedSum += syFundedThisYear;
+      pathNeedSum += initialCashNeeded;
 
       // Cash Wedge: draw from CASH.TO first in negative market years!
       const isDownMarket = rT < 0 || rM < 0;
@@ -1072,8 +1160,6 @@ export function evaluateUnifiedGenome(
       }
 
       // Draw from RRSP (if pre-RRIF meltdown or tax-efficient), then Non-Reg, then Cash Wedge, then TFSA
-      let margDraw = 0;
-      let realizedCg = 0;
       if (cashNeeded > 0 && rrsp > 0) {
         const takeR = Math.min(rrsp, cashNeeded * 0.6);
         rrsp -= takeR;
@@ -1139,15 +1225,19 @@ export function evaluateUnifiedGenome(
       // Offset realized capital gains with banked Tax-Loss Harvesting carry-forward
       const netRealizedCg = updateTaxLossHarvesting(tlhState, realizedCg, 0.5, 0.35);
 
-      // Annual Non-Reg dividend drag (0% for corporate-class HXS!)
-      const nonRegDiv = (margPrin + margCg) * mSpec.dividendYield;
-      const taxableDiv = nonRegDiv * (1 - mSpec.eligibleCanadianDivPct * 0.45);
+      // Annual Non-Reg dividend taxation with exact CRA Eligible Dividend Gross-Up (1.38x) & DTC!
+      const eligibleCadDiv = nonRegDivCash * mSpec.eligibleCanadianDivPct;
+      const foreignOrInterestDiv = nonRegDivCash * (1 - mSpec.eligibleCanadianDivPct);
+      const dtcRes = computeCanadianDividendTaxCredit(eligibleCadDiv, params.province);
 
-      const netWorldIncome = baseIncome + rrspDraw + netRealizedCg * 0.5 + taxableDiv;
+      const netWorldIncome = baseIncome + rrspDraw + netRealizedCg * 0.5 + dtcRes.grossedUpAmount + foreignOrInterestDiv;
       const oasClawback = isMarried
         ? computeOasClawback(netWorldIncome * 0.5, grossOas * 0.5, cumInf) * 2
         : computeOasClawback(netWorldIncome, grossOas, cumInf);
-      const yrTax = calcHouseholdTax(netWorldIncome, params.province, params.maritalStatus, age) + oasClawback;
+      const rawIncomeTax = calcHouseholdTax(netWorldIncome, params.province, params.maritalStatus, age);
+      const dtcCreditApplied = Math.min(rawIncomeTax, dtcRes.totalCredit);
+      pathDtcSaved += dtcCreditApplied;
+      const yrTax = Math.max(0, rawIncomeTax - dtcCreditApplied) + oasClawback;
       lifetimeTax += yrTax;
 
       // Pay taxes from Non-Reg -> Cash -> TFSA -> RRSP
@@ -1183,6 +1273,12 @@ export function evaluateUnifiedGenome(
 
       // Track safety floors in REAL (Today's $) purchasing power across the ENTIRE horizon
       const endTotalReal = cumInf > 0 ? endTotal / cumInf : endTotal;
+      if (endTotalReal > peakReal) {
+        peakReal = endTotalReal;
+      } else if (peakReal > 0) {
+        const dd = ((peakReal - endTotalReal) / peakReal) * 100;
+        if (dd > maxDdPath) maxDdPath = dd;
+      }
       for (let ri = 0; ri < params.safetyRules.length; ri++) {
         if (endTotalReal < ruleMinBal[ri]) ruleMinBal[ri] = endTotalReal;
       }
@@ -1198,6 +1294,7 @@ export function evaluateUnifiedGenome(
     }
 
     targetBalances.push(targetBalRecorded);
+    pathMaxDrawdowns.push(maxDdPath);
     for (let ri = 0; ri < params.safetyRules.length; ri++) {
       worstRuleMinPerPath[ri].push(ruleMinBal[ri]);
     }
@@ -1217,6 +1314,8 @@ export function evaluateUnifiedGenome(
     totalLifetimeTaxSum += lifetimeTax + estate.terminalTaxPaid;
     totalTlhSavedSum += tlhState.totalTaxSaved;
     totalFwtSavedSum += pathFwtSaved;
+    totalDtcSavedSum += pathDtcSaved;
+    totalSyFundedPctSum += pathNeedSum > 1 ? Math.min(100, (pathSyFundedSum / pathNeedSum) * 100) : 0;
     totalMeltedSum += pathMelted;
   }
 
@@ -1281,7 +1380,25 @@ export function evaluateUnifiedGenome(
   else if (genome.spendingRule === 'crash_trim_10') summaryBadges.push('10% Crash Trim');
   if (genome.glidepathMode === 'bond_tent') summaryBadges.push('Bond Tent Glidepath');
   else if (genome.glidepathMode === 'rising_equity') summaryBadges.push('Rising Equity Glidepath');
+  if (params.enableDividendStability) summaryBadges.push('Dividend Buffer + DTC');
   if (isMarried) summaryBadges.push('Couple Tax & OAS Split');
+
+  const sortedDds = [...pathMaxDrawdowns].sort((a, b) => a - b);
+  const maxDrawdownP90Pct = sortedDds[Math.min(sortedDds.length - 1, Math.floor(sortedDds.length * 0.90))] ?? 0;
+
+  const totInit = Math.max(1, params.tfsaBalance + params.rrspBalance + params.margPrincipal + params.margCapGain);
+  const wT = Math.max(0, params.tfsaBalance) / totInit;
+  const wR = Math.max(0, params.rrspBalance) / totInit;
+  const wM = Math.max(0, params.margPrincipal + params.margCapGain) / totInit;
+  const stdT = (VANGUARD_ETFS[genome.tfsaEtf]?.histStd ?? 0.12) * 100;
+  const stdR = (VANGUARD_ETFS[genome.rrspEtf]?.histStd ?? 0.10) * 100;
+  const stdM = (VANGUARD_ETFS[genome.margEtf]?.histStd ?? 0.12) * 100;
+  const wedgeFrac = Math.min(0.45, (genome.cashWedgeYears * Math.max(0, params.annualSpend - params.otherIncome)) / totInit);
+  const portfolioVolatilityPct = Number(((wT * stdT + wR * stdR + wM * stdM) * (1 - wedgeFrac * 0.75)).toFixed(1));
+
+  const volOk = params.maxVolatilityPct === undefined || portfolioVolatilityPct <= params.maxVolatilityPct + 0.35;
+  const ddOk = params.maxDrawdownPct === undefined || maxDrawdownP90Pct <= params.maxDrawdownPct + 1.0;
+  const passesVolDdClamp = volOk && ddOk;
 
   return {
     genome,
@@ -1296,7 +1413,12 @@ export function evaluateUnifiedGenome(
     avgLifetimeTax: totalLifetimeTaxSum / nPaths,
     avgTlhTaxSaved: totalTlhSavedSum / nPaths,
     avgFwtSaved: totalFwtSavedSum / nPaths,
+    avgDtcSaved: totalDtcSavedSum / nPaths,
+    avgShareholderYieldFundedPct: totalSyFundedPctSum / nPaths,
     avgRrspMeltedToTfsa: totalMeltedSum / nPaths,
+    portfolioVolatilityPct,
+    maxDrawdownP90Pct,
+    passesVolDdClamp,
     yearlyPlan,
     summaryBadges
   };
@@ -1324,6 +1446,8 @@ export function optimizeUnifiedStrategy(params: UnifiedOptimizerParams): Unified
     ['VGRO', 'VGRO', 'VGRO', 'Balanced Growth (VGRO Everywhere)'],
     ['VBAL', 'VBAL', 'VBAL', 'Classic 60/40 (VBAL Everywhere)'],
     ['VCNS', 'VCNS', 'VCNS', 'Defensive 40/60 (VCNS Everywhere)'],
+    ['VEQT', 'XRB', 'CGL', 'All-Weather Tail Shield (VEQT / XRB-RRB / CGL-Gold)'],
+    ['VGRO', 'XRB', 'CGL', 'Balanced Tail Shield (VGRO / XRB-RRB / CGL-Gold)'],
     ['VEQT', 'VAB', 'VSC', 'Barbell Shield (VEQT / VAB / VSC)'],
     ['VSC', 'VSC', 'VSC', 'Short-Bond Shield (VSC Everywhere)'],
     ['CASH', 'CASH', 'CASH', 'Cash Principal Shield (CASH.TO Everywhere)'],
@@ -1372,9 +1496,21 @@ export function optimizeUnifiedStrategy(params: UnifiedOptimizerParams): Unified
     if (aAlive !== bAlive) {
       return aAlive ? -1 : 1;
     }
-    // When safety floors are active, floor compliance and minimizing floor breach MUST take
-    // priority over terminal growth so conservative strategies beat high-volatility growth mixes.
-    const hasFloors = params.safetyRules.length > 0;
+    // Interactive Safety Slider clamp: enforce Max Volatility & Max Drawdown caps when active
+    const hasVolDdClamp = params.maxVolatilityPct !== undefined || params.maxDrawdownPct !== undefined;
+    if (hasVolDdClamp && a.passesVolDdClamp !== b.passesVolDdClamp) {
+      return a.passesVolDdClamp ? -1 : 1;
+    }
+    if (hasVolDdClamp && !a.passesVolDdClamp && !b.passesVolDdClamp) {
+      const aPen = Math.max(0, a.portfolioVolatilityPct - (params.maxVolatilityPct ?? 99)) * 2 +
+                   Math.max(0, a.maxDrawdownP90Pct - (params.maxDrawdownPct ?? 99));
+      const bPen = Math.max(0, b.portfolioVolatilityPct - (params.maxVolatilityPct ?? 99)) * 2 +
+                   Math.max(0, b.maxDrawdownP90Pct - (params.maxDrawdownPct ?? 99));
+      if (Math.abs(aPen - bPen) > 0.5) return aPen - bPen;
+    }
+    // When safety floors are active (and the user hasn't explicitly engaged the interactive
+    // Safety Clamp slider), floor compliance takes priority over terminal growth.
+    const hasFloors = params.safetyRules.length > 0 && !hasVolDdClamp;
     if (hasFloors && a.passesAllSafetyFloors !== b.passesAllSafetyFloors) {
       return a.passesAllSafetyFloors ? -1 : 1;
     }
@@ -1448,4 +1584,139 @@ export function optimizeUnifiedStrategy(params: UnifiedOptimizerParams): Unified
     testedCount: refinedResults.length,
     coupleTaxAdvantageNote
   };
+}
+
+// ============================================================
+// 10. INTERACTIVE SAFETY SLIDER PROFILE & INSTANT FLUID PREDICTOR
+//     (< 0.5ms analytical fan curves while dragging; morphs smoothly into exact MC)
+// ============================================================
+
+export interface SafetySliderProfile {
+  safetyLevel: number;        // 0 = Max Growth, 100 = Max Safety
+  maxVolPct: number;          // Annualized volatility clamp (5% .. 18%)
+  maxDrawdownPct: number;     // Peak-to-trough drawdown cap (10% .. 44%)
+  estNominalReturn: number;   // Expected annual nominal return (decimal)
+  estVol: number;             // Expected annual std dev (decimal)
+  label: string;
+  etfMixHint: string;
+}
+
+export function mapSafetySliderToProfile(safetyLevel: number): SafetySliderProfile {
+  const s = Math.max(0, Math.min(100, Number(safetyLevel) || 0));
+  const t = s / 100; // 0 = growth, 1 = max safety
+  const maxVolPct = Number((19.0 - 13.5 * t).toFixed(1));
+  const maxDrawdownPct = Math.round(62 - 48 * t);
+  const estNominalReturn = 0.099 - 0.050 * Math.pow(t, 1.15);
+  const estVol = maxVolPct / 100;
+
+  let label = 'Balanced';
+  let etfMixHint = 'VGRO / VBAL';
+  if (s <= 15) { label = 'Max Growth'; etfMixHint = 'VFV / VOO / VEQT'; }
+  else if (s <= 35) { label = 'Growth'; etfMixHint = 'VEQT / VGRO'; }
+  else if (s <= 62) { label = 'Balanced'; etfMixHint = 'VGRO / VBAL'; }
+  else if (s <= 82) { label = 'Defensive'; etfMixHint = 'VBAL / VCNS'; }
+  else { label = 'Max Safety'; etfMixHint = 'VCNS / VAB / VSC'; }
+
+  return { safetyLevel: s, maxVolPct, maxDrawdownPct, estNominalReturn, estVol, label, etfMixHint };
+}
+
+export interface FluidPreviewBands {
+  p50: number[];
+  q90: number[];
+  q10: number[];
+  q975: number[];
+  q025: number[];
+}
+
+/**
+ * Instant (< 0.5ms) closed-form fan-band predictor calibrated to starting balances,
+ * spending, income, CPP/OAS, Spending Smile, Life Events (Inheritance / Mortgage),
+ * and the Safety Slider's volatility/drawdown clamp. Used for 60fps live dragging
+ * before smoothly morphing into the exact Monte Carlo simulation.
+ */
+export function predictFluidSafetyCurve(params: {
+  initialTotal: number;
+  annualSpend: number;
+  otherIncome: number;
+  currentAge: number;
+  lifeExpectancy: number;
+  safetyLevel: number;
+  dollarMode: 'real' | 'nominal';
+  maritalStatus: 'single' | 'married';
+  cppStartAge: number;
+  oasStartAge: number;
+  enableSpendingSmile: boolean;
+  lifeEvents?: LifeEvent[];
+  floorLockAmount?: number;
+}): FluidPreviewBands {
+  const prof = mapSafetySliderToProfile(params.safetyLevel);
+  const horizon = Math.max(1, Math.round(params.lifeExpectancy - params.currentAge));
+  const cpi = 0.025;
+  const mu = prof.estNominalReturn;
+  const sigma = prof.estVol;
+  // Log-normal median drift = mu - 0.5 * sigma^2
+  const driftMed = mu - 0.5 * sigma * sigma;
+  const isMarried = params.maritalStatus === 'married';
+  const benefitsCfg = {
+    ...DEFAULT_CANADIAN_BENEFITS,
+    enabled: true,
+    cppStartAge: params.cppStartAge,
+    oasStartAge: params.oasStartAge
+  };
+
+  // Quantile drift adjustments (damped by sqrt(t) volatility cone + drawdown cap)
+  const zSpecs: { key: keyof FluidPreviewBands; z: number }[] = [
+    { key: 'p50', z: 0 },
+    { key: 'q90', z: 1.15 },
+    { key: 'q10', z: -1.15 },
+    { key: 'q975', z: 1.78 },
+    { key: 'q025', z: -1.78 }
+  ];
+
+  const out: FluidPreviewBands = { p50: [], q90: [], q10: [], q975: [], q025: [] };
+
+  for (const spec of zSpecs) {
+    let bal = Math.max(0, params.initialTotal);
+    const arr: number[] = [Math.round(bal)];
+    let cumInf = 1.0;
+
+    for (let y = 1; y <= horizon; y++) {
+      const age = params.currentAge + y - 1;
+      // Incremental volatility step calibrated to 10-yr block recovery mean reversion
+      const stepScale = spec.z * sigma * (0.42 / Math.pow(y, 0.32));
+      const yrRet = Math.max(-(prof.maxDrawdownPct / 100) * 0.65, driftMed + stepScale);
+      bal = Math.max(0, bal * (1 + yrRet));
+
+      const evBreak = getLifeEventBreakdown(age, params.lifeEvents, cumInf);
+      if (evBreak.lumpSumInflow > 0) bal += evBreak.lumpSumInflow;
+
+      const smileMult = getSpendingSmileMultiplier(age, params.enableSpendingSmile);
+      let effSpend = Math.max(0, params.annualSpend * cumInf * smileMult - evBreak.spendReduction + evBreak.extraExpense);
+
+      if ((params.floorLockAmount ?? 0) > 0) {
+        const floorNom = (params.floorLockAmount ?? 0) * cumInf;
+        if (bal <= floorNom) effSpend *= 0.65;
+        else if (bal < floorNom * 1.15) {
+          const r = (bal - floorNom) / Math.max(1, floorNom * 0.15);
+          effSpend *= 0.65 + 0.35 * r;
+        }
+      }
+
+      const govMult = isMarried ? 1.85 : 1.0;
+      const cpp = getAnnualCppBenefit(age, benefitsCfg, cumInf) * govMult;
+      const oas = getGrossAnnualOasBenefit(age, benefitsCfg, cumInf) * govMult;
+      const inc = params.otherIncome * cumInf + cpp + oas;
+      const netNeed = Math.max(0, effSpend - inc);
+      // Approximate blended Canadian tax gross-up (~18% single, ~12% couple)
+      const grossDraw = netNeed / (isMarried ? 0.88 : 0.82);
+      bal = Math.max(0, bal - grossDraw);
+
+      cumInf *= 1 + cpi;
+      const disp = params.dollarMode === 'real' ? toRealDollars(bal, y, cpi) : bal;
+      arr.push(Math.round(disp));
+    }
+    out[spec.key] = arr;
+  }
+
+  return out;
 }
