@@ -975,7 +975,7 @@
 /* Tab 1: Compact Overview Headline Cards (keeps graph in view above the fold) */
 .overview-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1597,7 +1597,7 @@
 
 .overview-grid.compact-kpis {
   display: grid !important;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   gap: 7px !important;
   width: 100%;
 }
@@ -1642,5 +1642,24 @@
     min-height: 260px !important;
     height: auto !important;
     position: relative !important;
+  }
+}
+
+.card-inline-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background: #232834;
+  border: 1px solid #3d4658;
+  border-radius: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+@media (min-width: 1025px) {
+  .chart-box.output-tab-card {
+    height: calc(100vh - 196px) !important;
   }
 }
