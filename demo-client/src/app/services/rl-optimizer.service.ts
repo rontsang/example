@@ -1699,18 +1699,16 @@ export class RlOptimizerService {
     }
 
     // Optimize pre-71 RRSP meltdown bracket ceiling (today's $) for this exact user profile
-    let optimalMeltdownCeilingReal = 0;
-    let optimalMeltdownMode: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt' = 'none';
-    if (baseState.accounts[1].getTotalValue() > 25_000 && (Number(form?.currentAge) || 35) < 70) {
+    let optimalMeltdownCeilingReal = config.rrspMeltdownCeilingReal ?? 0;
+    let optimalMeltdownMode: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt' = config.rrspMeltdownMode ?? 'none';
+    if (config.rrspMeltdownMode === undefined && baseState.accounts[1].getTotalValue() > 25_000 && (Number(form?.currentAge) || 35) < 70) {
       const candSpecs: { ceil: number; mode: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt' }[] = [
         { ceil: 0, mode: 'none' },
         { ceil: 95_000, mode: 'tfsa_only' },
-        { ceil: 55_000, mode: 'spend_rrsp_first' },
         { ceil: 90_000, mode: 'spend_rrsp_first' },
-        { ceil: 111_000, mode: 'spend_rrsp_first' },
-        { ceil: 90_000, mode: 'full_melt' }
+        { ceil: 111_000, mode: 'spend_rrsp_first' }
       ];
-      const probePaths = marketPaths.slice(0, Math.min(8, marketPaths.length));
+      const probePaths = marketPaths.slice(0, Math.min(3, marketPaths.length));
       let bestScore = -Infinity;
       const startAge0 = Number(form?.currentAge) || 35;
       const infl0 = (Number(form?.inflationRate) || 2.5) / 100;
@@ -1724,6 +1722,7 @@ export class RlOptimizerService {
         ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: initTot0 * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), startAge: startAge0, untilRecovery: true }
         : undefined;
       for (const spec of candSpecs) {
+        await new Promise(resolve => setTimeout(resolve, 0));
         const ceil = spec.ceil;
         let scoreSum = 0;
         for (const pth of probePaths) {
