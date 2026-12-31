@@ -24,6 +24,7 @@ export class AppComponent implements OnInit {
   currentView: string = 'rl-optimizer';
   themeMenuOpen = false;
   settingsMenuOpen = false;
+  adjustForInflation = true;
   activeThemeId = 'nord';
   readonly themes: { id: string; name: string; bg: string; card: string; accent: string; light?: boolean }[] = [
     { id: 'default', name: 'Default Charcoal', bg: '#161512', card: '#1e1c18', accent: '#3b82f6' },
@@ -75,6 +76,12 @@ export class AppComponent implements OnInit {
 
   get activeThemeObj() {
     return this.themes.find(x => x.id === this.activeThemeId) || this.themes[0];
+  }
+
+  toggleInflationAdjust(): void {
+    const next = this.adjustForInflation ? 'nominal' : 'real';
+    this.adjustForInflation = next === 'real';
+    this.sharedService.setDollarMode(next);
   }
 
   toggleSettingsMenu(): void {
@@ -132,6 +139,10 @@ export class AppComponent implements OnInit {
           this.content = `Error with status: ${err.status}`;
         }
       }
+    });
+
+    this.sharedService.dollarMode$.subscribe(m => {
+      this.adjustForInflation = m === 'real';
     });
 
     this.sharedService.currentView$.subscribe(v => {

@@ -12,6 +12,8 @@ export class SharedService {
   currentView$ = this.currentViewSource.asObservable();
 
   private hasSurplusSource = new BehaviorSubject<boolean>(false);
+  private dollarModeSource = new BehaviorSubject<'real' | 'nominal'>(this.getInitialDollarMode());
+  dollarMode$ = this.dollarModeSource.asObservable();
   hasSurplus$ = this.hasSurplusSource.asObservable();
 
   setHasSurplus(value: boolean) {
@@ -85,6 +87,23 @@ export class SharedService {
 
   notifyCalculateTriggered() {
     this.calculateTriggeredSource.next(true);
+  }
+
+  private getInitialDollarMode(): 'real' | 'nominal' {
+    try {
+      const raw = localStorage.getItem('nestegg_rl_settings_v1');
+      if (raw) {
+        const s = JSON.parse(raw);
+        if (s?.dollarMode === 'nominal' || s?.dollarMode === 'real') return s.dollarMode;
+      }
+    } catch {}
+    return 'real';
+  }
+
+  setDollarMode(mode: 'real' | 'nominal') {
+    if (this.dollarModeSource.value !== mode) {
+      this.dollarModeSource.next(mode);
+    }
   }
 
   setInputsCollapsed(collapsed: boolean) {

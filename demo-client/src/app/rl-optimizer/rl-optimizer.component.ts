@@ -134,6 +134,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
   chartVisualMode: 'lines' | 'heatmap' = 'lines';
+  chartSettingsOpen = false;
   private currentDisplayedBands: FluidPreviewBands | null = null;
   private morphRafId: number | null = null;
   private sliderDebounceTimer: any = null;
@@ -462,6 +463,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.sharedService.dollarMode$.subscribe(mode => {
+      if (this.dollarMode !== mode) {
+        this.dollarMode = mode;
+        this.saveRlSettings();
+        this.renderBurndownChart();
+        this.renderAnnualUseChart();
+      }
+    });
     this.loadSavedRlSettings();
     this.subscription = this.sharedDataService.currentInputData$.subscribe(input => {
       if (input) {
@@ -872,8 +881,13 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     }
   }
 
+  toggleChartSettings(): void {
+    this.chartSettingsOpen = !this.chartSettingsOpen;
+  }
+
   toggleDollarMode(): void {
     this.dollarMode = this.dollarMode === 'real' ? 'nominal' : 'real';
+    this.sharedService.setDollarMode(this.dollarMode);
     this.saveRlSettings();
     this.renderBurndownChart();
     this.renderAnnualUseChart();
@@ -1906,7 +1920,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               }
             },
             title: {
-              display: true,
+              display: false,
               color: '#ffffff',
               text: `${bestModelLabel} - Median & 95% Band`,
               font: { size: 12 }

@@ -22,6 +22,11 @@
           </button>
         </div>
       </div>
+      <label class="banner-inflation-toggle" title="Toggle Today's $ (inflation-adjusted) vs Future $ (nominal)">
+        <input type="checkbox" [checked]="adjustForInflation" (change)="toggleInflationAdjust()">
+        <span class="bit-track"><span class="bit-thumb"></span></span>
+        <span class="bit-label">Adjust for inflation</span>
+      </label>
       <div class="theme-switcher-wrap">
         <button type="button" class="settings-btn" (click)="toggleSettingsMenu()" title="Settings &amp; Docs">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="settings-icon">

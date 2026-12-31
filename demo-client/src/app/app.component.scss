@@ -453,3 +453,56 @@ app-displaywindow {
 .full-width-page .col-section-label {
   display: none;
 }
+
+
+.banner-inflation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #b8c0cc;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.banner-inflation-toggle:hover {
+  color: #eceff4;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.banner-inflation-toggle input {
+  display: none;
+}
+.bit-track {
+  width: 30px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  position: relative;
+  transition: background-color 0.18s ease;
+  flex-shrink: 0;
+}
+.bit-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #eceff4;
+  transition: transform 0.18s ease;
+}
+.banner-inflation-toggle input:checked + .bit-track {
+  background: #88c0d0;
+}
+.banner-inflation-toggle input:checked + .bit-track .bit-thumb {
+  transform: translateX(14px);
+  background: #0f172a;
+}
+.bit-label {
+  white-space: nowrap;
+}
