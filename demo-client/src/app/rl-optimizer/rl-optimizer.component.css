@@ -1436,10 +1436,22 @@
 .chart-settings-btn {
   width: 28px;
   height: 28px;
-  padding: 0 !important;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #9aa5b8;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow: none;
+  transition: color 0.15s ease;
+}
+.chart-settings-btn:hover,
+.chart-settings-btn.active {
+  color: #eceff4;
+  background: transparent;
 }
 .chart-settings-menu {
   position: absolute;
