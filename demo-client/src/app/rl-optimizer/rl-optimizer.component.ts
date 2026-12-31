@@ -317,8 +317,48 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
-  hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string; afterTax: string } | null = null;
-  private lastAnnualSeries: { ages: number[]; tfsa: number[]; rrsp: number[]; marg: number[]; taxes: number[] } | null = null;
+  hoveredAnnualReadout: {
+    age: number;
+    incomeDiv: string;
+    tfsa: string;
+    rrsp: string;
+    marg: string;
+    taxes: string;
+    total: string;
+    afterTax: string;
+    taxBreakdown: {
+      incomeBase: string;
+      govBenefits: string;
+      rrspTaxable: string;
+      taxableCapGains: string;
+      grossedUpDiv: string;
+      taxableIncome: string;
+      incomeTax: string;
+      oasClawback: string;
+      oasClawbackNum: number;
+      totalTax: string;
+      effectiveRate: string;
+    };
+  } | null = null;
+  private lastAnnualSeries: {
+    ages: number[];
+    incomeDiv: number[];
+    tfsa: number[];
+    rrsp: number[];
+    marg: number[];
+    taxes: number[];
+    rawBreakdown: {
+      incomeBase: number;
+      govBenefits: number;
+      rrspTaxable: number;
+      taxableCapGains: number;
+      grossedUpDiv: number;
+      taxableIncome: number;
+      incomeTax: number;
+      oasClawback: number;
+      totalTax: number;
+    }[];
+  } | null = null;
   private lastDensitySeries: { p50: number[]; q90: number[]; q10: number[]; q975: number[]; q025: number[] } | null = null;
 
   @Input() set requestedSection(val: 'summary' | 'goal' | 'legacy' | 'details' | undefined) {
@@ -2838,13 +2878,28 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const cVal = Math.max(0, Math.min(mVal, wedgeVal));
       mVal = Math.max(0, mVal - cVal);
       const sum = Math.max(1, tVal + rVal + mVal + cVal);
-      const segs = [
-        { label: 'TFSA', ticker: tTk, pct: Math.round((tVal / sum) * 100), color: '#2563eb' },
-        { label: 'RRSP', ticker: rTk, pct: Math.round((rVal / sum) * 100), color: '#a78bfa' },
-        { label: 'Non-Reg', ticker: mTk, pct: Math.round((mVal / sum) * 100), color: '#059669' },
-        { label: 'CASH', ticker: 'CASH', pct: Math.round((cVal / sum) * 100), color: '#d97706' }
-      ].filter(x => x.pct > 0);
-      return segs;
+      const raw = [
+        { label: 'TFSA', ticker: tTk, rawPct: (tVal / sum) * 100, color: '#2563eb' },
+        { label: 'RRSP', ticker: rTk, rawPct: (rVal / sum) * 100, color: '#a78bfa' },
+        { label: 'Non-Reg', ticker: mTk, rawPct: (mVal / sum) * 100, color: '#059669' },
+        { label: 'CASH', ticker: 'CASH', rawPct: (cVal / sum) * 100, color: '#d97706' }
+      ].filter(x => x.rawPct >= 0.5);
+      // Largest-remainder rounding so integer pct values always sum to exactly 100%
+      const segs = raw.map(x => ({
+        label: x.label,
+        ticker: x.ticker,
+        pct: Math.floor(x.rawPct),
+        rem: x.rawPct - Math.floor(x.rawPct),
+        color: x.color
+      }));
+      if (segs.length) {
+        let diff = 100 - segs.reduce((a, b) => a + b.pct, 0);
+        const order = segs.map((s, i) => ({ i, rem: s.rem })).sort((a, b) => b.rem - a.rem);
+        for (let k = 0; k < order.length && diff > 0; k++, diff--) {
+          segs[order[k].i].pct += 1;
+        }
+      }
+      return segs.filter(x => x.pct > 0).map(({ rem, ...rest }) => rest);
     };
     if (simYr) {
       const wedgeDisp = this.dollarMode === 'real' && idx > 0 ? toRealDollars(simYr.cashWedgeTarget, idx, 0.025) : simYr.cashWedgeTarget; const wedgeStr = wedgeDisp > 5000 ? ` + ${Math.round(wedgeDisp / 1000)}k CASH` : '';
@@ -2904,15 +2959,37 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (n >= 1_000) return `$${Math.round(n / 1_000)}k`;
       return `$${Math.round(n)}`;
     };
-    const total = (s.tfsa[i] || 0) + (s.rrsp[i] || 0) + (s.marg[i] || 0);
+    const incDivVal = s.incomeDiv[i] || 0;
+    const total = incDivVal + (s.tfsa[i] || 0) + (s.rrsp[i] || 0) + (s.marg[i] || 0);
+    const afterTaxNum = total - (s.taxes[i] || 0);
+    const fmtSigned = (raw: number) => (raw < 0 ? '-' : '') + fmt(Math.abs(raw));
+    const bd = s.rawBreakdown[i] || {
+      incomeBase: 0, govBenefits: 0, rrspTaxable: 0, taxableCapGains: 0,
+      grossedUpDiv: 0, taxableIncome: 0, incomeTax: 0, oasClawback: 0, totalTax: s.taxes[i] || 0
+    };
+    const effRate = bd.taxableIncome > 0 ? ((bd.totalTax / bd.taxableIncome) * 100).toFixed(1) + '%' : '0.0%';
     this.hoveredAnnualReadout = {
       age: s.ages[i],
+      incomeDiv: fmt(incDivVal),
       tfsa: fmt(s.tfsa[i]),
       rrsp: fmt(s.rrsp[i]),
       marg: fmt(s.marg[i]),
       taxes: fmt(s.taxes[i]),
       total: fmt(total),
-      afterTax: fmt(Math.max(0, total - (s.taxes[i] || 0)))
+      afterTax: fmtSigned(afterTaxNum),
+      taxBreakdown: {
+        incomeBase: fmt(bd.incomeBase),
+        govBenefits: fmt(bd.govBenefits),
+        rrspTaxable: fmt(bd.rrspTaxable),
+        taxableCapGains: fmt(bd.taxableCapGains),
+        grossedUpDiv: fmt(bd.grossedUpDiv),
+        taxableIncome: fmt(bd.taxableIncome),
+        incomeTax: fmt(bd.incomeTax),
+        oasClawback: fmt(bd.oasClawback),
+        oasClawbackNum: bd.oasClawback,
+        totalTax: fmt(bd.totalTax),
+        effectiveRate: effRate
+      }
     };
     this.updateHoveredYearReadout(i);
   }
@@ -2934,10 +3011,22 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const deflate = (val: number, yr: number) => Math.round(this.dollarMode === 'real' && yr > 0 ? toRealDollars(val, yr, 0.025) : val);
     const ages = steps.map(s => this.currentAge + s.year);
     const labels = ages.map(a => `Age ${a}`);
+    const rawIncomeDiv = steps.map(s => deflate((s.incomeBase || 0) + (s.govBenefits || 0) + (s.dividendsCash || 0), s.year));
     const rawTfsa = steps.map(s => deflate(s.wTfsa, s.year));
     const rawRrsp = steps.map(s => deflate(s.wRrsp, s.year));
     const rawMarg = steps.map(s => deflate(s.wMarg, s.year));
     const rawTax = steps.map(s => deflate(s.taxesPaid, s.year));
+    const rawBreakdown = steps.map(s => ({
+      incomeBase: deflate(s.incomeBase || 0, s.year),
+      govBenefits: deflate(s.govBenefits || 0, s.year),
+      rrspTaxable: deflate(s.rrspTaxable ?? s.wRrsp ?? 0, s.year),
+      taxableCapGains: deflate(s.taxableCapGains || 0, s.year),
+      grossedUpDiv: deflate(s.grossedUpDiv || 0, s.year),
+      taxableIncome: deflate(s.taxableIncome || 0, s.year),
+      incomeTax: deflate(s.incomeTax ?? s.taxesPaid ?? 0, s.year),
+      oasClawback: deflate(s.oasClawback || 0, s.year),
+      totalTax: deflate(s.taxesPaid || 0, s.year)
+    }));
     // Regime-aware smoothing: eliminates 1-year TFSA/Non-Reg flip-flops while preserving the exact Age 71/72 RRIF step-up
     const smoothRegime = (arr: number[]): number[] => {
       const out = new Array<number>(arr.length);
@@ -2959,12 +3048,13 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       }
       return out;
     };
+    const incomeDivW = smoothRegime(rawIncomeDiv);
     const tfsaW = smoothRegime(rawTfsa);
     const rrspW = smoothRegime(rawRrsp);
     const margW = smoothRegime(rawMarg);
     const taxPaid = smoothRegime(rawTax);
 
-    this.lastAnnualSeries = { ages, tfsa: tfsaW, rrsp: rrspW, marg: margW, taxes: taxPaid };
+    this.lastAnnualSeries = { ages, incomeDiv: incomeDivW, tfsa: tfsaW, rrsp: rrspW, marg: margW, taxes: taxPaid, rawBreakdown };
     this.updateHoveredAnnualReadout(0);
 
     this.annualUseChart = new Chart(ctx, {

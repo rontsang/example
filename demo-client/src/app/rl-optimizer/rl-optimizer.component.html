@@ -174,25 +174,44 @@
           <div class="asb-header">
             <span class="asb-age-year">AGE {{ hoveredAnnualReadout.age }} &nbsp; {{ hoveredAnnualCalendar }}</span>
           </div>
-          <div class="asb-cards-grid asb-equation-grid">
+          <div class="asb-cards-grid asb-equation-grid asb-eq-6">
             <div class="asb-card">
-              <span class="asb-kicker" title="Annual withdrawal from TFSA">Draw &middot; TFSA</span>
+              <span class="asb-kicker" title="Pre-tax income, CPP/OAS benefits, and Non-Reg dividends">Income + Div</span>
+              <strong class="asb-val" style="color:#eab308;">{{ hoveredAnnualReadout.incomeDiv }}</strong>
+            </div>
+            <span class="asb-op">+</span>
+            <div class="asb-card">
+              <span class="asb-kicker" title="Annual withdrawal from TFSA">TFSA</span>
               <strong class="asb-val" style="color:#60a5fa;">{{ hoveredAnnualReadout.tfsa }}</strong>
             </div>
             <span class="asb-op">+</span>
             <div class="asb-card">
-              <span class="asb-kicker" title="Annual withdrawal from RRSP/RRIF">Draw &middot; RRSP</span>
+              <span class="asb-kicker" title="Annual withdrawal from RRSP/RRIF">RRSP</span>
               <strong class="asb-val" style="color:#a78bfa;">{{ hoveredAnnualReadout.rrsp }}</strong>
             </div>
             <span class="asb-op">+</span>
             <div class="asb-card">
-              <span class="asb-kicker" title="Annual withdrawal from Non-Registered">Draw &middot; Non-Reg</span>
+              <span class="asb-kicker" title="Annual withdrawal from Non-Registered">Non-Reg</span>
               <strong class="asb-val" style="color:#34d399;">{{ hoveredAnnualReadout.marg }}</strong>
             </div>
             <span class="asb-op">&minus;</span>
-            <div class="asb-card">
-              <span class="asb-kicker" title="Total taxes on income, dividends, and withdrawals">Taxes</span>
+            <div class="asb-card asb-tax-card" tabindex="0">
+              <span class="asb-kicker">Taxes <span class="asb-info-dot">&#9432;</span></span>
               <strong class="asb-val" style="color:#f87171;">{{ hoveredAnnualReadout.taxes }}</strong>
+              <div class="asb-tax-popover" role="tooltip">
+                <div class="atp-title">Age {{ hoveredAnnualReadout.age }} Tax Breakdown</div>
+                <div class="atp-row"><span>Income</span><strong>{{ hoveredAnnualReadout.taxBreakdown.incomeBase }}</strong></div>
+                <div class="atp-row"><span>CPP + OAS</span><strong>{{ hoveredAnnualReadout.taxBreakdown.govBenefits }}</strong></div>
+                <div class="atp-row"><span>RRSP Draw</span><strong>{{ hoveredAnnualReadout.taxBreakdown.rrspTaxable }}</strong></div>
+                <div class="atp-row"><span>Cap Gains (50%)</span><strong>{{ hoveredAnnualReadout.taxBreakdown.taxableCapGains }}</strong></div>
+                <div class="atp-row"><span>Dividends (1.38&times;)</span><strong>{{ hoveredAnnualReadout.taxBreakdown.grossedUpDiv }}</strong></div>
+                <div class="atp-row atp-sub"><span>Taxable Income</span><strong>{{ hoveredAnnualReadout.taxBreakdown.taxableIncome }}</strong></div>
+                <div class="atp-divider"></div>
+                <div class="atp-row"><span>Fed + Prov Tax (net DTC)</span><strong style="color:#f87171;">{{ hoveredAnnualReadout.taxBreakdown.incomeTax }}</strong></div>
+                <div class="atp-row" *ngIf="hoveredAnnualReadout.taxBreakdown.oasClawbackNum > 0"><span>OAS Clawback</span><strong style="color:#f87171;">{{ hoveredAnnualReadout.taxBreakdown.oasClawback }}</strong></div>
+                <div class="atp-row atp-total"><span>Total Tax</span><strong style="color:#f87171;">{{ hoveredAnnualReadout.taxBreakdown.totalTax }}</strong></div>
+                <div class="atp-row atp-rate"><span>Effective Rate</span><strong>{{ hoveredAnnualReadout.taxBreakdown.effectiveRate }}</strong></div>
+              </div>
             </div>
             <span class="asb-op asb-op-eq">=</span>
             <div class="asb-card asb-card-total">
@@ -201,7 +220,16 @@
             </div>
           </div>
           <div class="asb-holdings" *ngIf="hoveredYearReadout?.holdingsBar?.length">
-            <span class="asb-holdings-label">Holdings</span>
+            <div class="asb-holdings-head">
+              <span class="asb-holdings-label">Holdings</span>
+              <span class="asb-holdings-narrow">
+                <ng-container *ngFor="let seg of hoveredYearReadout!.holdingsBar">
+                  <span class="asb-narrow-chip" *ngIf="seg.pct < 7">
+                    <span class="asb-narrow-dot" [style.background]="seg.color"></span>{{ seg.label }} {{ seg.pct }}%
+                  </span>
+                </ng-container>
+              </span>
+            </div>
             <div class="holdings-bar-track holdings-bar-labeled">
               <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '%' + (seg.ticker ? ' (' + seg.ticker + ')' : '')">
                 <span class="hbs-txt" *ngIf="seg.pct >= 14">{{ seg.label }} {{ seg.pct }}% {{ seg.ticker }}</span>

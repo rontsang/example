@@ -1878,6 +1878,32 @@
   padding: 0 !important;
   margin: 0 !important;
 }
+.asb-holdings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.asb-holdings-narrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.asb-narrow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #d8dee9;
+  font-family: 'Roboto Mono', monospace;
+}
+.asb-narrow-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
 .holdings-bar-labeled .holdings-bar-seg {
   height: 100% !important;
   flex: 0 0 auto !important;
@@ -1899,4 +1925,87 @@
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 0 6px;
+}
+
+.asb-equation-grid.asb-eq-6 {
+  grid-template-columns: minmax(0, 1.05fr) auto minmax(0, 0.9fr) auto minmax(0, 0.9fr) auto minmax(0, 0.95fr) auto minmax(0, 0.95fr) auto minmax(0, 1.12fr);
+  gap: 5px;
+}
+.asb-tax-card {
+  position: relative;
+  cursor: help;
+}
+.asb-info-dot {
+  font-size: 9px;
+  opacity: 0.65;
+  margin-left: 2px;
+}
+.asb-tax-popover {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 248px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(30, 36, 48, 0.98);
+  border: 1px solid rgba(136, 192, 208, 0.30);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+  z-index: 40;
+  pointer-events: none;
+  text-align: left;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+}
+.asb-tax-card:hover .asb-tax-popover,
+.asb-tax-card:focus-within .asb-tax-popover {
+  display: block;
+}
+.atp-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #88c0d0;
+  margin-bottom: 6px;
+}
+.atp-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #b8c2d4;
+}
+.atp-row strong {
+  color: #eceff4;
+  font-weight: 600;
+}
+.atp-sub {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  color: #d8dee9;
+}
+.atp-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.10);
+  margin: 6px 0;
+}
+.atp-total {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  color: #eceff4;
+  font-weight: 700;
+}
+.atp-rate {
+  font-size: 10px;
+  color: #8f9bb0;
+  margin-top: 2px;
+}
+
+.holdings-bar-labeled .holdings-bar-seg:last-child {
+  flex: 1 0 auto !important;
 }
