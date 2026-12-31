@@ -231,20 +231,41 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.bellCurveFillPath = `M ${curveLeftX},${baseY} L ${pts.join(" L ")} L ${curveRightX},${baseY} Z`;
     }
 
-    this.bellCurveMarkers = activeStops.map((m, idx) => {
+    const rawMarkers = activeStops.map(m => {
       const sig = m.z < 0 ? sigPxL : sigPxR;
       const dotX = +Math.max(curveLeftX, Math.min(curveRightX, peakX + m.z * sig)).toFixed(1);
-      const frac = activeStops.length > 1 ? idx / (activeStops.length - 1) : 0.5;
-      const labelX = +(46 + frac * (584 - 46)).toFixed(1);
       return {
         dotX,
         dotY: yAtX(dotX),
-        labelX,
+        labelX: dotX,
         key: m.key,
         pct: m.pct,
         color: m.color
       };
     });
+    // Keep labelX locked straight under dotX; only nudge apart if two labels would collide
+    const minGap = rawMarkers.length >= 7 ? 74 : 78;
+    for (let i = 1; i < rawMarkers.length; i++) {
+      if (rawMarkers[i].labelX - rawMarkers[i - 1].labelX < minGap) {
+        rawMarkers[i].labelX = +(rawMarkers[i - 1].labelX + minGap).toFixed(1);
+      }
+    }
+    const maxLabelX = 606;
+    const minLabelX = 34;
+    if (rawMarkers.length && rawMarkers[rawMarkers.length - 1].labelX > maxLabelX) {
+      const shift = rawMarkers[rawMarkers.length - 1].labelX - maxLabelX;
+      for (const m of rawMarkers) m.labelX = +(m.labelX - shift).toFixed(1);
+    }
+    for (let i = rawMarkers.length - 2; i >= 0; i--) {
+      if (rawMarkers[i + 1].labelX - rawMarkers[i].labelX < minGap) {
+        rawMarkers[i].labelX = +(rawMarkers[i + 1].labelX - minGap).toFixed(1);
+      }
+    }
+    if (rawMarkers.length && rawMarkers[0].labelX < minLabelX) {
+      const shift = minLabelX - rawMarkers[0].labelX;
+      for (const m of rawMarkers) m.labelX = +(m.labelX + shift).toFixed(1);
+    }
+    this.bellCurveMarkers = rawMarkers;
   }
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string } | null = null;
@@ -1156,7 +1177,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             years: Math.max(1, Math.min(30, Number(this.inputData?.backToWorkYears) || 10)),
             annualIncome: Math.max(0, Number(String(this.inputData?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0),
             triggerBalance: ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(this.inputData?.backToWorkCrashPct) || 20)) / 100),
-            startAge: curAge
+            startAge: curAge,
+            untilRecovery: Boolean(this.inputData?.backToWorkUntilRecovery)
           }
         : undefined,
       historicalWindow: this.historicalWindow,

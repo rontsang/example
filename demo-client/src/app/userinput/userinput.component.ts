@@ -68,6 +68,7 @@ export class UserInputComponent implements OnInit, OnDestroy {
     backToWorkYears: new FormControl(FORM_CONFIG.defaults.backToWorkYears),
     backToWorkCrashPct: new FormControl(FORM_CONFIG.defaults.backToWorkCrashPct),
     backToWorkIncome: new FormControl(FORM_CONFIG.defaults.backToWorkIncome),
+    backToWorkUntilRecovery: new FormControl(FORM_CONFIG.defaults.backToWorkUntilRecovery),
     maritalStatus: new FormControl(FORM_CONFIG.defaults.maritalStatus),
     safetyMode: new FormControl(FORM_CONFIG.defaults.safetyMode),
     enableSpendingSmile: new FormControl(FORM_CONFIG.defaults.enableSpendingSmile),

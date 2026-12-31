@@ -371,15 +371,20 @@
         <span>Back-to-work fallback <span class="info-icon tooltip-left" data-tooltip="During the first N years of retirement, if a crash drops your real portfolio below your safety floor (or 85% of starting balance), automatically adds fallback work income until recovered.">i</span></span>
       </label>
       <div class="safety-rule-row" *ngIf="userForm.value.enableBackToWork" style="margin-left:18px; margin-top:2px; flex-wrap:wrap; gap:5px;">
-        <span class="safety-text">First</span>
-        <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:46px; text-align:center;">
-        <span class="safety-text">yrs, drop</span>
+        <span class="safety-text" [style.opacity]="userForm.value.backToWorkUntilRecovery ? 0.4 : 1">First</span>
+        <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:46px; text-align:center;" [attr.disabled]="userForm.value.backToWorkUntilRecovery ? true : null" [style.opacity]="userForm.value.backToWorkUntilRecovery ? 0.4 : 1">
+        <span class="safety-text" [style.opacity]="userForm.value.backToWorkUntilRecovery ? 0.4 : 1">yrs,</span>
+        <span class="safety-text">drop</span>
         <div class="safety-pct-wrap" style="width:56px;">
           <input type="number" min="5" max="80" step="1" formControlName="backToWorkCrashPct" class="safety-input safety-pct-input">
           <span class="safety-pct-suffix">%</span>
         </div>
         <span class="safety-text">earn</span>
         <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="width:94px;">
+        <label class="safety-checkbox-label" style="width:100%; margin-top:3px; font-size:12.5px; color:#b4b1a9;">
+          <input type="checkbox" formControlName="backToWorkUntilRecovery" class="safety-checkbox">
+          <span>Until recovery <span class="info-icon tooltip-left" data-tooltip="When checked, ignores the year limit and keeps earning fallback income whenever your real portfolio is below the crash threshold until it recovers.">i</span></span>
+        </label>
       </div>
 
       <div class="life-event-headers" *ngIf="lifeEvents.length > 0">
