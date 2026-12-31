@@ -387,6 +387,19 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   selectedPathScenario: PathScenarioType = 'median';
   burndownViewMode: 'density' | 'single' = 'density';
   densityFocusModel: 'rl' | 'mpc' | 'deterministic' | 'all' = 'rl';
+  selfRuleActive = false;
+  selfRuleRunning = false;
+  selfRuleMode: 'waterfall' | 'fixed_pct' = 'waterfall';
+  selfRuleOrderKey = 'rrsp,marg,tfsa';
+  selfRuleTfsaPct = 0;
+  selfRuleRrspPct = 60;
+  selfRuleMargPct = 40;
+  selfRuleResult: {
+    quantiles: { p50: number[]; q90: number[]; q10: number[]; q975: number[]; q025: number[]; q01: number[]; q001: number[] };
+    samplePaths: number[][];
+    stats: { avgLifespan: number; successRate: number; avgLifetimeTaxes: number; p50End: number; runs: number };
+    medianSteps: any[];
+  } | null = null;
   densityHorizonMode: 'target' | 'full' = 'target';
   densityYScale: 'linear' | 'logarithmic' = 'linear';
   showSpaghettiPaths: boolean = false;
@@ -535,15 +548,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       // Always default to smooth Density Fan (Median + 95% Band) unless user switches in-session
       this.burndownViewMode = 'density';
       if (typeof s.showSpaghettiPaths === 'boolean') this.showSpaghettiPaths = s.showSpaghettiPaths;
-      if (typeof s.showHeatmap === 'boolean') this.showHeatmap = s.showHeatmap;
-      if (typeof s.showLines === 'boolean') this.showLines = s.showLines;
+      if (savedHeat !== '0' && savedHeat !== '1' && typeof s.showHeatmap === 'boolean') this.showHeatmap = s.showHeatmap;
+      if (savedLines !== '0' && savedLines !== '1' && typeof s.showLines === 'boolean') this.showLines = s.showLines;
       if (s.dollarMode === 'real' || s.dollarMode === 'nominal') this.dollarMode = s.dollarMode;
       if (typeof s.safetySliderVal === 'number') this.safetySliderVal = Math.max(0, Math.min(100, s.safetySliderVal));
       if (typeof s.safetySliderActive === 'boolean') this.safetySliderActive = s.safetySliderActive;
       if (typeof s.tailWorstIdx === 'number') this.tailWorstIdx = Math.max(0, Math.min(this.tailWorstOptions.length - 1, Math.round(s.tailWorstIdx)));
       if (s.densityFocusModel) this.densityFocusModel = s.densityFocusModel;
       if (s.densityHorizonMode) this.densityHorizonMode = s.densityHorizonMode;
-      if (s.densityYScale) this.densityYScale = s.densityYScale;
+      if (savedYScale !== 'linear' && savedYScale !== 'logarithmic' && (s.densityYScale === 'linear' || s.densityYScale === 'logarithmic')) this.densityYScale = s.densityYScale;
     } catch (e) {
       console.error('Failed to load RL settings from localStorage:', e);
     }
@@ -609,7 +622,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.sharedService.outputStrategy$.subscribe(mode => {
-      if (mode !== 'self' && this.densityFocusModel !== mode) {
+      if (mode === 'self') {
+        this.selfRuleActive = true;
+        if (this.result) this.runSelfRuleMonteCarlo();
+        return;
+      }
+      const wasSelf = this.selfRuleActive;
+      this.selfRuleActive = false;
+      if (wasSelf || this.densityFocusModel !== mode) {
         this.densityFocusModel = mode;
         if (mode !== 'all') this.selectedAnnualModel = mode;
         if (this.result) {
@@ -1148,21 +1168,34 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   renderAccountBurndownChart(): void {
     const canvas = document.getElementById('RlAccountBurndownChart') as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const cloud: any = this.result?.densityCloud;
+    const acctQ = this.densityFocusModel === 'mpc'
+      ? cloud?.mpcAccountQuantiles
+      : this.densityFocusModel === 'deterministic'
+        ? cloud?.detAccountQuantiles
+        : cloud?.rlAccountQuantiles;
     const steps = (this.densityFocusModel === 'mpc'
       ? this.pathComparison?.mpcTrajectory?.steps
       : this.densityFocusModel === 'deterministic'
         ? this.pathComparison?.detTrajectory?.steps
         : this.pathComparison?.rlTrajectory?.steps) || this.pathComparison?.rlTrajectory?.steps || [];
-    if (!canvas || !steps.length) return;
+    const hasMc = Boolean(acctQ?.tfsa?.p50?.length && acctQ?.rrsp?.p50?.length && acctQ?.marg?.p50?.length);
+    if (!hasMc && !steps.length) return;
     if (this.accountBurndownChart) { this.accountBurndownChart.destroy(); this.accountBurndownChart = null; }
-    const labels = steps.map((r: any, i: number) => `Age ${Number(r.age ?? (this.currentAge + i))}`);
     const isReal = this.dollarMode === 'real';
     const deflate = (v: number, idx: number) => Math.round(isReal && idx > 0 ? toRealDollars(v, idx, 0.025) : v);
-    const rawTfsa = steps.map((r: any, i: number) => deflate(Number(r.endTfsa ?? 0), i));
-    const rawRrsp = steps.map((r: any, i: number) => deflate(Number(r.endRrsp ?? 0), i));
-    const rawMarg = steps.map((r: any, i: number) => deflate(Number(r.endMarg ?? 0), i));
-    const agesArr = steps.map((r: any, i: number) => Number(r.age ?? (this.currentAge + i)));
-    // Gentle regime-respecting smoothing so a single MC sample path doesn't look jagged
+    const COLORS = ['#3b82f6', '#8b5cf6', '#10b981'];
+    const BAND_OUTER = ['rgba(59, 130, 246, 0.11)', 'rgba(139, 92, 246, 0.11)', 'rgba(16, 185, 129, 0.11)'];
+    const BAND_INNER = ['rgba(59, 130, 246, 0.24)', 'rgba(139, 92, 246, 0.24)', 'rgba(16, 185, 129, 0.24)'];
+    const NAMES = ['TFSA', 'RRSP', 'Non-Reg'];
+    const fmtVal = (n: number) => n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
+
+    const len = hasMc ? acctQ.tfsa.p50.length : steps.length;
+    const agesArr = Array.from({ length: len }, (_, i) => hasMc ? (this.currentAge + i) : Number((steps[i] as any)?.age ?? (this.currentAge + i)));
+    const labels = agesArr.map(a => `Age ${a}`);
+
+    // Gentle regime-respecting smoothing so MC quantile lines read cleanly without smearing Age 71 RRIF shift
     const smoothLine = (arr: number[]) => {
       if (arr.length < 5) return arr;
       const w = [1, 2, 3, 2, 1];
@@ -1181,37 +1214,75 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         return wSum > 0 ? Math.round(sum / wSum) : arr[i];
       });
     };
-    const tfsa = smoothLine(rawTfsa);
-    const rrsp = smoothLine(rawRrsp);
-    const marg = smoothLine(rawMarg);
-    const COLORS = ['#3b82f6', '#8b5cf6', '#10b981'];
-    const FILLS = ['rgba(59, 130, 246, 0.08)', 'rgba(139, 92, 246, 0.08)', 'rgba(16, 185, 129, 0.08)'];
-    const makeDs = (label: string, data: number[], idx: number) => ({
-      label,
-      data,
-      borderColor: COLORS[idx],
-      backgroundColor: FILLS[idx],
-      pointBackgroundColor: COLORS[idx],
-      pointBorderColor: '#ffffff',
-      pointHoverBackgroundColor: COLORS[idx],
-      pointHoverBorderColor: '#ffffff',
-      pointHoverBorderWidth: 1.5,
-      fill: 'origin',
-      tension: 0.35,
-      pointRadius: 0,
-      pointHoverRadius: 4.5,
-      borderWidth: 2.2
-    });
+
+    const datasets: any[] = [];
+    const tooltipRanges: Array<{ p10: number[]; p25: number[]; p50: number[]; p75: number[]; p90: number[] }> = [];
+    if (hasMc) {
+      const qs = [acctQ.tfsa, acctQ.rrsp, acctQ.marg];
+      for (let i = 0; i < 3; i++) {
+        const q = qs[i];
+        const p10 = smoothLine(q.p10.map((v: number, y: number) => deflate(Number(v ?? 0), y)));
+        const p25 = smoothLine(q.p25.map((v: number, y: number) => deflate(Number(v ?? 0), y)));
+        const p50 = smoothLine(q.p50.map((v: number, y: number) => deflate(Number(v ?? 0), y)));
+        const p75 = smoothLine(q.p75.map((v: number, y: number) => deflate(Number(v ?? 0), y)));
+        const p90 = smoothLine(q.p90.map((v: number, y: number) => deflate(Number(v ?? 0), y)));
+        tooltipRanges.push({ p10, p25, p50, p75, p90 });
+        const baseIdx = datasets.length;
+        // Order: p10 (invisible anchor), p90 (fills down to p10), p25 (anchor), p75 (fills down to p25), p50 (crisp median)
+        datasets.push({ label: NAMES[i] + '_p10', data: p10, borderWidth: 0, pointRadius: 0, fill: false, tension: 0.35, accountIdx: i, isBand: true });
+        datasets.push({ label: NAMES[i] + '_p90', data: p90, borderWidth: 0, pointRadius: 0, backgroundColor: BAND_OUTER[i], fill: baseIdx, tension: 0.35, accountIdx: i, isBand: true });
+        datasets.push({ label: NAMES[i] + '_p25', data: p25, borderWidth: 0, pointRadius: 0, fill: false, tension: 0.35, accountIdx: i, isBand: true });
+        datasets.push({ label: NAMES[i] + '_p75', data: p75, borderWidth: 0, pointRadius: 0, backgroundColor: BAND_INNER[i], fill: baseIdx + 2, tension: 0.35, accountIdx: i, isBand: true });
+        datasets.push({
+          label: NAMES[i],
+          data: p50,
+          borderColor: COLORS[i],
+          backgroundColor: COLORS[i],
+          pointBackgroundColor: COLORS[i],
+          pointBorderColor: '#ffffff',
+          pointHoverBackgroundColor: COLORS[i],
+          pointHoverBorderColor: '#ffffff',
+          pointHoverBorderWidth: 1.5,
+          fill: false,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4.5,
+          borderWidth: 2.3,
+          accountIdx: i,
+          isBand: false
+        });
+      }
+    } else {
+      const raws = [
+        smoothLine(steps.map((r: any, i: number) => deflate(Number(r.endTfsa ?? 0), i))),
+        smoothLine(steps.map((r: any, i: number) => deflate(Number(r.endRrsp ?? 0), i))),
+        smoothLine(steps.map((r: any, i: number) => deflate(Number(r.endMarg ?? 0), i)))
+      ];
+      for (let i = 0; i < 3; i++) {
+        datasets.push({
+          label: NAMES[i],
+          data: raws[i],
+          borderColor: COLORS[i],
+          backgroundColor: BAND_OUTER[i],
+          pointBackgroundColor: COLORS[i],
+          pointBorderColor: '#ffffff',
+          pointHoverBackgroundColor: COLORS[i],
+          pointHoverBorderColor: '#ffffff',
+          pointHoverBorderWidth: 1.5,
+          fill: 'origin',
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4.5,
+          borderWidth: 2.2,
+          accountIdx: i,
+          isBand: false
+        });
+      }
+    }
+
     this.accountBurndownChart = new Chart(canvas, {
       type: 'line',
-      data: {
-        labels,
-        datasets: [
-          makeDs('TFSA', tfsa, 0),
-          makeDs('RRSP', rrsp, 1),
-          makeDs('Non-Reg', marg, 2)
-        ]
-      },
+      data: { labels, datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
@@ -1221,38 +1292,59 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           title: {
             display: true,
             color: '#ffffff',
-            text: 'Account Balances Over Time (Smoothed Drain vs Growth)',
+            text: hasMc
+              ? 'Account Balances Over Time (MC Median, P25–P75 & P10–P90 Density Bands)'
+              : 'Account Balances Over Time (Smoothed Drain vs Growth)',
             font: { size: 12 }
           },
           legend: {
             position: 'top',
+            onClick: (_e: any, item: any, legend: any) => {
+              const chart = legend.chart;
+              const acctIdx = datasets[item.datasetIndex]?.accountIdx ?? item.datasetIndex;
+              const anyVisible = datasets.some((d, di) => d.accountIdx === acctIdx && chart.isDatasetVisible(di));
+              datasets.forEach((d, di) => {
+                if (d.accountIdx === acctIdx) chart.setDatasetVisibility(di, !anyVisible);
+              });
+              chart.update();
+            },
             labels: {
               color: '#d8dee9',
               boxWidth: 12,
               padding: 10,
               font: { size: 11.5 },
               generateLabels: (chart: any) =>
-                (chart.data?.datasets || []).map((ds: any, i: number) => ({
-                  text: ds.label,
-                  fillStyle: COLORS[i] || ds.borderColor,
-                  strokeStyle: COLORS[i] || ds.borderColor,
-                  fontColor: '#d8dee9',
-                  lineWidth: 0,
-                  hidden: !chart.isDatasetVisible(i),
-                  datasetIndex: i
-                }))
+                (chart.data?.datasets || [])
+                  .map((ds: any, i: number) => ({ ds, i }))
+                  .filter(({ ds }: any) => !ds.isBand)
+                  .map(({ ds, i }: any) => ({
+                    text: ds.label,
+                    fillStyle: COLORS[ds.accountIdx] || ds.borderColor,
+                    strokeStyle: COLORS[ds.accountIdx] || ds.borderColor,
+                    fontColor: '#d8dee9',
+                    lineWidth: 0,
+                    hidden: !chart.isDatasetVisible(i),
+                    datasetIndex: i
+                  }))
             }
           },
           tooltip: {
+            filter: (item: any) => !datasets[item.datasetIndex]?.isBand,
             callbacks: {
               labelColor: (ctx: any) => {
-                const c = COLORS[ctx.datasetIndex] || ctx.dataset?.borderColor || '#3b82f6';
+                const acctIdx = datasets[ctx.datasetIndex]?.accountIdx ?? ctx.datasetIndex;
+                const c = COLORS[acctIdx] || ctx.dataset?.borderColor || '#3b82f6';
                 return { borderColor: c, backgroundColor: c, borderRadius: 2 };
               },
               label: (ctx: any) => {
+                const acctIdx = datasets[ctx.datasetIndex]?.accountIdx ?? 0;
+                const yIdx = ctx.dataIndex ?? 0;
                 const n = Number(ctx.parsed?.y ?? 0);
-                const val = n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
-                return ' ' + ctx.dataset.label + ': ' + val;
+                const r = tooltipRanges[acctIdx];
+                if (r) {
+                  return ` ${ctx.dataset.label}: ${fmtVal(n)}  (P10–P90: ${fmtVal(r.p10[yIdx] ?? 0)} – ${fmtVal(r.p90[yIdx] ?? 0)})`;
+                }
+                return ' ' + ctx.dataset.label + ': ' + fmtVal(n);
               }
             }
           }
@@ -1674,7 +1766,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
     const preCacheKey = this.computeEvalCacheKey();
     const cached = this.loadCachedEval(preCacheKey);
-    if (cached && cached.result?.densityCloud && cached.result?.pathComparison?.rlTrajectory?.steps?.[1]?.taxableIncome !== undefined) {
+    if (cached && cached.result?.densityCloud && cached.result?.pathComparison?.rlTrajectory?.steps?.[1]?.taxableIncome !== undefined && cached.result?.densityCloud?.rlAccountQuantiles?.tfsa?.p50?.length) {
       this.tfsaEtf = cached.tfsaEtf || this.tfsaEtf;
       this.rrspEtf = cached.rrspEtf || this.rrspEtf;
       this.margEtf = cached.margEtf || this.margEtf;
@@ -1918,6 +2010,47 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     }
   }
 
+  onSelfRuleChange(): void {
+    try {
+      localStorage.setItem('northrunway_self_rule_v1', JSON.stringify({
+        mode: this.selfRuleMode,
+        orderKey: this.selfRuleOrderKey,
+        tfsaPct: this.selfRuleTfsaPct,
+        rrspPct: this.selfRuleRrspPct,
+        margPct: this.selfRuleMargPct
+      }));
+    } catch {}
+    if (this.selfRuleActive && this.inputData) {
+      this.runSelfRuleMonteCarlo();
+    }
+  }
+
+  async runSelfRuleMonteCarlo(): Promise<void> {
+    if (!this.inputData || this.selfRuleRunning) return;
+    this.selfRuleRunning = true;
+    try {
+      const cfg = this.getCurrentConfig();
+      const order = (this.selfRuleOrderKey || 'rrsp,marg,tfsa').split(',') as ('tfsa' | 'rrsp' | 'marg')[];
+      this.selfRuleResult = await this.rlOptimizerService.evaluateSelfRule(this.inputData, cfg, {
+        mode: this.selfRuleMode,
+        order,
+        tfsaPct: Number(this.selfRuleTfsaPct) || 0,
+        rrspPct: Number(this.selfRuleRrspPct) || 0,
+        margPct: Number(this.selfRuleMargPct) || 0,
+        runs: 160
+      });
+      if (this.result) {
+        this.renderBurndownChart();
+        this.renderAccountBurndownChart();
+        this.renderAnnualUseChart();
+      }
+    } catch (err) {
+      console.error('Self rule MC failed:', err);
+    } finally {
+      this.selfRuleRunning = false;
+    }
+  }
+
   setDensityView(focusModel: 'rl' | 'mpc' | 'deterministic' | 'all' = this.densityFocusModel): void {
     this.burndownViewMode = 'density';
     this.densityFocusModel = focusModel;
@@ -2113,8 +2246,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const forcedWinner = this.densityFocusModel !== 'all' ? modelCandidates.find(c => c.key === this.densityFocusModel) : undefined;
       const winner = forcedWinner || modelCandidates[0];
       const bestModelKey = winner.key;
-      const bestModelLabel = winner.label;
-      const activeQ = winner.q;
+      const useSelf = this.selfRuleActive && !!this.selfRuleResult;
+      const bestModelLabel = useSelf ? 'Self Rule' : winner.label;
+      const activeQ = useSelf ? this.selfRuleResult!.quantiles : winner.q;
       const bandRgb = '59, 130, 246';
 
       const makeGoalLine = (label: string, value: number, color: string) => ({

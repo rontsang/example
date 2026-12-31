@@ -17,6 +17,31 @@
     <!-- TAB 1: OVERVIEW (Simple, Clear Headlines)  -->
     <!-- ========================================== -->
     <ng-container *ngIf="activeSection === 'summary'">
+      <div class="self-rule-bar" *ngIf="selfRuleActive">
+        <div class="srb-modes">
+          <button type="button" class="srb-mode-btn" [class.active]="selfRuleMode === 'waterfall'" (click)="selfRuleMode = 'waterfall'; onSelfRuleChange()">Waterfall</button>
+          <button type="button" class="srb-mode-btn" [class.active]="selfRuleMode === 'fixed_pct'" (click)="selfRuleMode = 'fixed_pct'; onSelfRuleChange()">Fixed %</button>
+        </div>
+        <select *ngIf="selfRuleMode === 'waterfall'" class="srb-select" [(ngModel)]="selfRuleOrderKey" (ngModelChange)="onSelfRuleChange()" aria-label="Withdrawal waterfall order">
+          <option value="rrsp,marg,tfsa">RRSP &rarr; Non-Reg &rarr; TFSA</option>
+          <option value="marg,rrsp,tfsa">Non-Reg &rarr; RRSP &rarr; TFSA</option>
+          <option value="marg,tfsa,rrsp">Non-Reg &rarr; TFSA &rarr; RRSP</option>
+          <option value="rrsp,tfsa,marg">RRSP &rarr; TFSA &rarr; Non-Reg</option>
+          <option value="tfsa,marg,rrsp">TFSA &rarr; Non-Reg &rarr; RRSP</option>
+          <option value="tfsa,rrsp,marg">TFSA &rarr; RRSP &rarr; Non-Reg</option>
+        </select>
+        <div class="srb-pcts" *ngIf="selfRuleMode === 'fixed_pct'">
+          <label>TFSA <input type="number" min="0" max="100" [(ngModel)]="selfRuleTfsaPct" (change)="onSelfRuleChange()">%</label>
+          <label>RRSP <input type="number" min="0" max="100" [(ngModel)]="selfRuleRrspPct" (change)="onSelfRuleChange()">%</label>
+          <label>Non-Reg <input type="number" min="0" max="100" [(ngModel)]="selfRuleMargPct" (change)="onSelfRuleChange()">%</label>
+        </div>
+        <button type="button" class="srb-run-btn" [disabled]="selfRuleRunning" (click)="runSelfRuleMonteCarlo()">
+          {{ selfRuleRunning ? 'Running...' : 'Run MC' }}
+        </button>
+        <span class="srb-stats" *ngIf="selfRuleResult">
+          {{ selfRuleResult.stats.runs }} paths &middot; Broke {{ (1 - selfRuleResult.stats.successRate) * 100 | number:'1.0-1' }}% &middot; Legacy {{ fmtShort(selfRuleResult.stats.p50End) }}
+        </span>
+      </div>
       <div class="overview-grid compact-kpis">
         <div class="overview-card clickable" (click)="setActiveSection('details')" title="Compare Models & Annual Table">
           <div class="ov-top">
