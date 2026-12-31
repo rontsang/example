@@ -89,8 +89,8 @@ form::-webkit-scrollbar {
 }
 
 .input-group.is-collapsed {
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: 14px;
+  padding-bottom: 14px;
 }
 
 .input-group.is-collapsed .group-title {
