@@ -345,10 +345,20 @@ app-root {
 }
 
 
-/* Desktop: no outer body scrollbar */
+/* Desktop: no outer body scrollbar ? right side is NEVER scrollable */
 @media (min-width: 1025px) {
-  html, body {
+  html, body, app-root {
     overflow: hidden !important;
     height: 100vh !important;
+    max-height: 100vh !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  app-root::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
   }
 }

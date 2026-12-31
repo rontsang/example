@@ -58,3 +58,8 @@ To prevent drift between GitHub and Notion on any machine:
 ## Commit & Screenshot Protocol
 1. **One Change = One Commit:** Keep git history atomic — make a separate, focused commit for each discrete feature, bug fix, or UI tweak rather than bundling unrelated changes together.
 2. **Screenshot on Every Commit:** Before committing UI changes, capture a fresh screenshot of `http://localhost:4201/` into `docs/screenshots/<YYYY-MM-DD>_<short-slug>.png` (or overwrite `docs/screenshots/latest.png` + timestamped copy) and include it in the commit so visual regressions are immediately traceable in git history.
+
+
+### Design Note: Left-Only Scrolling (Desktop)
+- **Right Pane Is Never Scrollable (`min-width: 1025px`):** The outer viewport (`html`, `body`, `app-root`) and the right-hand output pane (`.output-wrapper`, `app-displaywindow`, tab cards) must **never** scroll or display a vertical scrollbar on desktop. Always size right-side chart cards to fit inside `calc(100vh - 50px)`.
+- **Left Sidebar Only:** Only `.input-col-pane` scrolls independently (with hidden scrollbar styling) so the user can browse all input cards while keeping the charts pinned in view.
