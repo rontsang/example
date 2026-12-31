@@ -342,6 +342,36 @@
     </div>
   </div>
 
+  <!-- Events Group -->
+  <div class="input-group" [class.is-collapsed]="collapsedCards['events']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['events']" (click)="toggleCard('events')" (keydown.enter)="toggleCard('events')" (keydown.space)="$event.preventDefault(); toggleCard('events')">
+      <span>Events</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['events']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['events']">
+      <div class="goals-lines-list">
+        <div class="life-event-headers" *ngIf="lifeEvents.length > 0">
+        <span class="ev-hdr-label">Event</span>
+        <span class="ev-hdr-age">Start</span>
+        <span class="ev-hdr-dash"></span>
+        <span class="ev-hdr-age">End</span>
+        <span class="ev-hdr-amt">Amount</span>
+        <span class="ev-hdr-x"></span>
+      </div>
+      <div *ngFor="let ev of lifeEvents; let i = index" class="life-event-row" [style.opacity]="ev.enabled === false ? 0.45 : 1">
+        <input type="checkbox" [(ngModel)]="ev.enabled" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" class="safety-checkbox" title="Enable/disable this event">
+        <input type="text" [(ngModel)]="ev.label" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" placeholder="e.g. Inheritance" class="safety-input event-label-input">
+        <input type="number" [(ngModel)]="ev.startAge" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" min="18" max="110" title="Start age" class="safety-input event-age-input">
+        <span class="safety-text">–</span>
+        <input type="number" [(ngModel)]="ev.endAge" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" min="18" max="110" title="End age (same as Start for one-time lump sum)" class="safety-input event-age-input">
+        <input type="number" [(ngModel)]="ev.annualAmount" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" step="1000" title="+ savings/inheritance, - expense" class="safety-input event-amt-input">
+        <button type="button" class="remove-rule-btn" (click)="removeLifeEvent(i)" title="Remove event" aria-label="Remove event">×</button>
+      </div>
+        <button type="button" class="income-add-row-btn" (click)="addLifeEvent()">+ Add event</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Safety Floor Group -->
   <div class="input-group" [class.is-collapsed]="collapsedCards['safety']">
     <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['safety']" (click)="toggleCard('safety')" (keydown.enter)="toggleCard('safety')" (keydown.space)="$event.preventDefault(); toggleCard('safety')">
@@ -436,24 +466,6 @@
           <input type="checkbox" formControlName="backToWorkUntilRecovery" class="safety-checkbox">
           <span>Until recovery <span class="info-icon tooltip-left" data-tooltip="When checked, ignores the year limit and keeps earning fallback income whenever your real portfolio is below the crash threshold until it recovers.">i</span></span>
         </label>
-      </div>
-
-      <div class="life-event-headers" *ngIf="lifeEvents.length > 0">
-        <span class="ev-hdr-label">Event</span>
-        <span class="ev-hdr-age">Start</span>
-        <span class="ev-hdr-dash"></span>
-        <span class="ev-hdr-age">End</span>
-        <span class="ev-hdr-amt">Amount</span>
-        <span class="ev-hdr-x"></span>
-      </div>
-      <div *ngFor="let ev of lifeEvents; let i = index" class="life-event-row" [style.opacity]="ev.enabled === false ? 0.45 : 1">
-        <input type="checkbox" [(ngModel)]="ev.enabled" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" class="safety-checkbox" title="Enable/disable this event">
-        <input type="text" [(ngModel)]="ev.label" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" placeholder="e.g. Inheritance" class="safety-input event-label-input">
-        <input type="number" [(ngModel)]="ev.startAge" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" min="18" max="110" title="Start age" class="safety-input event-age-input">
-        <span class="safety-text">–</span>
-        <input type="number" [(ngModel)]="ev.endAge" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" min="18" max="110" title="End age (same as Start for one-time lump sum)" class="safety-input event-age-input">
-        <input type="number" [(ngModel)]="ev.annualAmount" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" step="1000" title="+ savings/inheritance, - expense" class="safety-input event-amt-input">
-        <button type="button" class="remove-rule-btn" (click)="removeLifeEvent(i)" title="Remove event" aria-label="Remove event">×</button>
       </div>
       <button type="button" class="income-add-row-btn" (click)="addLifeEvent()">+ Add event</button>
     </div>
