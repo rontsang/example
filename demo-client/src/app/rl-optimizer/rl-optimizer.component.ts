@@ -2109,12 +2109,28 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 }
               },
               ticks: {
-                color: '#a3a09a',
+                color: (tc: any) => {
+                  const sc = tc?.scale;
+                  const v = Number(tc?.tick?.value);
+                  if (!sc || !Number.isFinite(v)) return '#a3a09a';
+                  const yTick = sc.getPixelForValue(v);
+                  const refsPx: number[] = [];
+                  for (const g of (this.goalLines || [])) {
+                    if (g.amount > 0) refsPx.push(sc.getPixelForValue(g.amount));
+                  }
+                  if (showFloorLine && floorAmt > 0) refsPx.push(sc.getPixelForValue(floorAmt));
+                  if (Number.isFinite(lowestDrawdownVal) && lowestDrawdownVal > 0) {
+                    const clampedLow = effectiveScale === 'logarithmic' ? Math.max(dynamicLogMin, lowestDrawdownVal) : lowestDrawdownVal;
+                    refsPx.push(sc.getPixelForValue(clampedLow));
+                  }
+                  return refsPx.some(ry => Number.isFinite(ry) && Math.abs(ry - yTick) < 15) ? 'transparent' : '#a3a09a';
+                },
                 autoSkip: true, maxTicksLimit: 10,
                 callback: (val: any) => {
                   const n = Number(val);
                   const refVals = (this.goalLines || []).map(g => g.amount).filter(a => a > 0);
                   if (showFloorLine && floorAmt > 0) refVals.push(floorAmt);
+                  if (Number.isFinite(lowestDrawdownVal) && lowestDrawdownVal > 0) refVals.push(lowestDrawdownVal);
                   if (refVals.some(rv => Math.abs(n - rv) <= rv * 0.03)) return '';
                   if (effectiveScale === 'logarithmic') {
                     const cleanTicks = [500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
