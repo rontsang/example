@@ -50,11 +50,11 @@
           <div class="ov-title" [style.color]="(taxesSavedVsRandom ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ taxesSavedFormatted }}</div>
         </div>
 
-        <div class="overview-card" title="Estimated lifetime taxes saved vs naive static heuristic (RRSP-First)">
+        <div class="overview-card" [title]="'Effective lifetime tax-rate reduction vs Static RRSP-First (raw $: ' + fmtSignedShort(taxesSavedVsStatic) + ')'">
           <div class="ov-top">
-            <span class="ov-kicker">TAXES SAVED (STATIC)</span>
+            <span class="ov-kicker">TAX EFF. (STATIC)</span>
           </div>
-          <div class="ov-title" [style.color]="(taxesSavedVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ fmtSignedShort(taxesSavedVsStatic) }}</div>
+          <div class="ov-title" [style.color]="(taxEfficiencyVsStaticPct ?? 0) >= -0.005 ? '#34d399' : '#f87171'">{{ fmtTaxEffPct(taxEfficiencyVsStaticPct) }}</div>
         </div>
       </div>
       <!-- Hero Burndown Density Chart -->

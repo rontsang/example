@@ -807,6 +807,25 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     return sign + String.fromCharCode(36) + body;
   }
 
+  /** Effective lifetime tax-drag delta vs Static (detTax/(detTax+detEol) - rlTax/(rlTax+rlEol)), so larger portfolios are never falsely penalized. */
+  get taxEfficiencyVsStaticPct(): number | null {
+    const cloud: any = this.result?.densityCloud;
+    if (!this.result?.deterministicStats || !this.result?.rlStats || !cloud?.detQuantiles?.p50?.length || !cloud?.rlQuantiles?.p50?.length) return null;
+    const eolIdx = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
+    const atEol = (arr: number[]) => Number(arr[Math.min(eolIdx, arr.length - 1)]) || 0;
+    const rlTax = Number(this.result.rlStats.avgLifetimeTaxes) || 0;
+    const detTax = Number(this.result.deterministicStats.avgLifetimeTaxes) || 0;
+    const rlTot = Math.max(1, rlTax + atEol(cloud.rlQuantiles.p50));
+    const detTot = Math.max(1, detTax + atEol(cloud.detQuantiles.p50));
+    return (detTax / detTot - rlTax / rlTot) * 100;
+  }
+
+  fmtTaxEffPct(v: number | null): string {
+    if (v === null || !Number.isFinite(v)) return '?';
+    const sign = v > 0.005 ? '+' : (v < -0.005 ? '-' : '');
+    return sign + Math.abs(v).toFixed(2) + '%';
+  }
+
   get taxesSavedFormatted(): string {
     const v = this.taxesSavedVsRandom;
     if (v === null) return '—';
@@ -1137,17 +1156,58 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const labels = steps.map((r: any, i: number) => `Age ${Number(r.age ?? (this.currentAge + i))}`);
     const isReal = this.dollarMode === 'real';
     const deflate = (v: number, idx: number) => Math.round(isReal && idx > 0 ? toRealDollars(v, idx, 0.025) : v);
-    const tfsa = steps.map((r: any, i: number) => deflate(Number(r.endTfsa ?? 0), i));
-    const rrsp = steps.map((r: any, i: number) => deflate(Number(r.endRrsp ?? 0), i));
-    const marg = steps.map((r: any, i: number) => deflate(Number(r.endMarg ?? 0), i));
+    const rawTfsa = steps.map((r: any, i: number) => deflate(Number(r.endTfsa ?? 0), i));
+    const rawRrsp = steps.map((r: any, i: number) => deflate(Number(r.endRrsp ?? 0), i));
+    const rawMarg = steps.map((r: any, i: number) => deflate(Number(r.endMarg ?? 0), i));
+    const agesArr = steps.map((r: any, i: number) => Number(r.age ?? (this.currentAge + i)));
+    // Gentle regime-respecting smoothing so a single MC sample path doesn't look jagged
+    const smoothLine = (arr: number[]) => {
+      if (arr.length < 5) return arr;
+      const w = [1, 2, 3, 2, 1];
+      const half = 2;
+      return arr.map((_, i) => {
+        if (i === 0) return arr[0];
+        const isRrif = agesArr[i] >= 71;
+        let sum = 0, wSum = 0;
+        for (let k = -half; k <= half; k++) {
+          const j = i + k;
+          if (j < 0 || j >= arr.length) continue;
+          if ((agesArr[j] >= 71) !== isRrif) continue;
+          sum += (arr[j] || 0) * w[k + half];
+          wSum += w[k + half];
+        }
+        return wSum > 0 ? Math.round(sum / wSum) : arr[i];
+      });
+    };
+    const tfsa = smoothLine(rawTfsa);
+    const rrsp = smoothLine(rawRrsp);
+    const marg = smoothLine(rawMarg);
+    const COLORS = ['#3b82f6', '#8b5cf6', '#10b981'];
+    const FILLS = ['rgba(59, 130, 246, 0.08)', 'rgba(139, 92, 246, 0.08)', 'rgba(16, 185, 129, 0.08)'];
+    const makeDs = (label: string, data: number[], idx: number) => ({
+      label,
+      data,
+      borderColor: COLORS[idx],
+      backgroundColor: FILLS[idx],
+      pointBackgroundColor: COLORS[idx],
+      pointBorderColor: '#ffffff',
+      pointHoverBackgroundColor: COLORS[idx],
+      pointHoverBorderColor: '#ffffff',
+      pointHoverBorderWidth: 1.5,
+      fill: 'origin',
+      tension: 0.35,
+      pointRadius: 0,
+      pointHoverRadius: 4.5,
+      borderWidth: 2.2
+    });
     this.accountBurndownChart = new Chart(canvas, {
       type: 'line',
       data: {
         labels,
         datasets: [
-          { label: 'TFSA', data: tfsa, borderColor: '#3b82f6', backgroundColor: '#3b82f6', fill: false, tension: 0.22, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 },
-          { label: 'RRSP', data: rrsp, borderColor: '#8b5cf6', backgroundColor: '#8b5cf6', fill: false, tension: 0.22, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 },
-          { label: 'Non-Reg', data: marg, borderColor: '#10b981', backgroundColor: '#10b981', fill: false, tension: 0.22, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 }
+          makeDs('TFSA', tfsa, 0),
+          makeDs('RRSP', rrsp, 1),
+          makeDs('Non-Reg', marg, 2)
         ]
       },
       options: {
@@ -1155,15 +1215,38 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
         plugins: {
+          colors: { enabled: false },
           title: {
             display: true,
             color: '#ffffff',
-            text: 'Account Balances Over Time (Drain vs Growth)',
+            text: 'Account Balances Over Time (Smoothed Drain vs Growth)',
             font: { size: 12 }
           },
-          legend: { position: 'top', labels: { color: '#d8dee9', boxWidth: 12, padding: 10, font: { size: 11.5 } } },
+          legend: {
+            position: 'top',
+            labels: {
+              color: '#d8dee9',
+              boxWidth: 12,
+              padding: 10,
+              font: { size: 11.5 },
+              generateLabels: (chart: any) =>
+                (chart.data?.datasets || []).map((ds: any, i: number) => ({
+                  text: ds.label,
+                  fillStyle: COLORS[i] || ds.borderColor,
+                  strokeStyle: COLORS[i] || ds.borderColor,
+                  fontColor: '#d8dee9',
+                  lineWidth: 0,
+                  hidden: !chart.isDatasetVisible(i),
+                  datasetIndex: i
+                }))
+            }
+          },
           tooltip: {
             callbacks: {
+              labelColor: (ctx: any) => {
+                const c = COLORS[ctx.datasetIndex] || ctx.dataset?.borderColor || '#3b82f6';
+                return { borderColor: c, backgroundColor: c, borderRadius: 2 };
+              },
               label: (ctx: any) => {
                 const n = Number(ctx.parsed?.y ?? 0);
                 const val = n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
@@ -1176,7 +1259,29 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           x: { ticks: { color: '#a3a09a', maxTicksLimit: 12 }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } },
           y: { stacked: false, beginAtZero: true, ticks: { color: '#a3a09a', callback: (v: any) => { const n = Number(v); return n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$0'; } }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } }
         }
-      }
+      },
+      plugins: [{
+        id: 'burndownHoverBand',
+        beforeDatasetsDraw: (chart: any) => {
+          const active = chart.tooltip?.dataPoints?.length
+            ? chart.tooltip.dataPoints[0]?.dataIndex
+            : chart.getActiveElements?.()?.[0]?.index;
+          if (active == null || active < 0) return;
+          const xScale = chart.scales?.x;
+          const area = chart.chartArea;
+          if (!xScale || !area || !agesArr.length) return;
+          const cx = xScale.getPixelForValue(active);
+          let step = agesArr.length > 1 ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0)) : (area.right - area.left);
+          if (!Number.isFinite(step) || step <= 0) step = 12;
+          const left = Math.max(area.left, cx - step / 2);
+          const right = Math.min(area.right, cx + step / 2);
+          const c = chart.ctx;
+          c.save();
+          c.fillStyle = 'rgba(255, 255, 255, 0.10)';
+          c.fillRect(left, area.top, Math.max(1, right - left), area.bottom - area.top);
+          c.restore();
+        }
+      }]
     });
   }
 
