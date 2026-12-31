@@ -1,6 +1,18 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 
+export interface GoalLineItem {
+  id: string;
+  amount: number;
+  color: string;
+}
+
+export const DEFAULT_GOAL_LINES: GoalLineItem[] = [
+  { id: 'g_3m', amount: 3_000_000, color: '#22d3ee' },
+  { id: 'g_5m', amount: 5_000_000, color: '#34d399' },
+  { id: 'g_10m', amount: 10_000_000, color: '#a78bfa' }
+];
+
 @Injectable({
   providedIn: 'root'
 })
@@ -16,6 +28,8 @@ export class SharedService {
   dollarMode$ = this.dollarModeSource.asObservable();
   private safetySliderSource = new BehaviorSubject<number>(this.getInitialSafetySlider());
   safetySlider$ = this.safetySliderSource.asObservable();
+  private goalLinesSource = new BehaviorSubject<GoalLineItem[]>(this.getInitialGoalLines());
+  goalLines$ = this.goalLinesSource.asObservable();
   hasSurplus$ = this.hasSurplusSource.asObservable();
 
   setHasSurplus(value: boolean) {
@@ -110,6 +124,33 @@ export class SharedService {
       }
     } catch {}
     return 50;
+  }
+
+  private getInitialGoalLines(): GoalLineItem[] {
+    try {
+      const raw = localStorage.getItem('northrunway_goals_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((g: any, i: number) => ({
+            id: String(g?.id || `g_${i}`),
+            amount: Math.max(0, Number(String(g?.amount ?? 0).replace(/[^0-9.-]/g, '')) || 0),
+            color: String(g?.color || DEFAULT_GOAL_LINES[i % DEFAULT_GOAL_LINES.length].color)
+          }));
+        }
+      }
+    } catch {}
+    return DEFAULT_GOAL_LINES.map(g => ({ ...g }));
+  }
+
+  setGoalLines(goals: GoalLineItem[]) {
+    const clean = goals.map((g, i) => ({
+      id: String(g.id || `g_${i}`),
+      amount: Math.max(0, Number(String(g.amount ?? 0).replace(/[^0-9.-]/g, '')) || 0),
+      color: String(g.color || DEFAULT_GOAL_LINES[i % DEFAULT_GOAL_LINES.length].color)
+    }));
+    try { localStorage.setItem('northrunway_goals_v1', JSON.stringify(clean)); } catch {}
+    this.goalLinesSource.next(clean);
   }
 
   setSafetySlider(val: number) {

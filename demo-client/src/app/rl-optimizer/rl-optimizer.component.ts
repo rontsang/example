@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { Chart, registerables } from 'chart.js';
 import { SharedDataService } from '../services/SharedDataService';
-import { SharedService } from '../services/SharedService';
+import { SharedService, GoalLineItem, DEFAULT_GOAL_LINES } from '../services/SharedService';
 import { predictJointRlAction } from '../services/pretrained-joint-rl-weights';
 import { RunHistoryService, SavedOptimizationRun } from '../services/run-history.service';
 import {
@@ -137,6 +137,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   showLines: boolean = true;
   get chartVisualMode(): 'lines' | 'heatmap' { return this.showHeatmap ? 'heatmap' : 'lines'; }
   chartSettingsOpen = false;
+  goalLines: GoalLineItem[] = DEFAULT_GOAL_LINES.map(g => ({ ...g }));
   private currentDisplayedBands: FluidPreviewBands | null = null;
   private morphRafId: number | null = null;
   private sliderDebounceTimer: any = null;
@@ -554,6 +555,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.sharedService.goalLines$.subscribe(list => {
+      this.goalLines = list;
+      if (this.result) this.renderBurndownChart();
+    });
     this.sharedService.safetySlider$.subscribe(val => {
       if (this.safetySliderVal !== val) {
         this.onSafetySliderInput(val);
@@ -843,8 +848,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     else if (min10 > 1000) this.liveBrokePct = 2.5;
     else if (min50 > 1000) this.liveBrokePct = 10;
     else this.liveBrokePct = 50;
-    // Full-lifespan end balance (use exact lifeHorizon end if available, else last point)
-    this.liveLegacyVal = bands.p50[bands.p50.length - 1] ?? null;
+    // ALWAYS use full end-of-life horizon (lifeExpectancy) for Legacy KPI — never zoomed MAX AGE!
+    const eolIdx = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
+    if (bands.p50.length > eolIdx) {
+      this.liveLegacyVal = bands.p50[eolIdx];
+    }
   }
 
   private morphBurndownBands(target: FluidPreviewBands, durationMs: number): void {
@@ -920,7 +928,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.burndownChart.update('none');
       const curAgeIdx = this.hoveredYearReadout ? Math.max(0, this.hoveredYearReadout.age - this.currentAge) : Math.min(5, n - 1);
       this.updateHoveredYearReadout(curAgeIdx);
-      this.syncLiveKpisFromBands(this.currentDisplayedBands);
+      this.syncLiveKpisFromBands(target.p50.length >= (Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) + 1) ? target : this.currentDisplayedBands);
 
       if (raw < 1) {
         this.morphRafId = requestAnimationFrame(step);
@@ -1820,9 +1828,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         return `Age ${this.currentAge + idx}`;
       };
       const goalDefs = [
-        { value: 3_000_000, title: `$3M @ ${findCrossAge(3_000_000).replace('Age ', '')}`, color: '#22d3ee' },
-        { value: 5_000_000, title: `$5M @ ${findCrossAge(5_000_000).replace('Age ', '')}`, color: '#34d399' },
-        { value: 10_000_000, title: `$10M @ ${findCrossAge(10_000_000).replace('Age ', '')}`, color: '#7c3aed' }
+        ...(this.goalLines || []).filter(g => g.amount > 0).map(g => ({
+          value: g.amount,
+          title: `${((amt: number) => amt >= 1_000_000 ? `$${(amt / 1_000_000).toFixed(amt % 1_000_000 === 0 ? 0 : 1)}M` : `$${Math.round(amt / 1000)}k`)(g.amount)} @ ${findCrossAge(g.amount).replace('Age ', '')}`,
+          color: g.color
+        }))
       ];
 
       // Fit Y-axis cleanly to the P97.5 peak within the displayed window
@@ -1942,9 +1952,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       }
 
       // Goal reference lines (labeled inline left-aligned against Y axis; hidden from legend)
-      datasets.push(makeGoalLine('__goal__3M', 3_000_000, 'rgba(34, 211, 238, 0.70)'));
-      datasets.push(makeGoalLine('__goal__5M', 5_000_000, 'rgba(52, 211, 153, 0.75)'));
-      datasets.push(makeGoalLine('__goal__10M', 10_000_000, 'rgba(167, 139, 250, 0.80)'));
+      for (const gl of (this.goalLines || [])) {
+        if (gl.amount > 0) datasets.push(makeGoalLine(`__goal__${gl.id}`, gl.amount, gl.color));
+      }
       const floorAmt = Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0;
       if (this.protectPrincipalP10 && floorAmt > 0) {
         datasets.push(makeGoalLine('__goal__floor', floorAmt, 'rgba(248, 113, 113, 0.85)'));
@@ -2016,7 +2026,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const defaultIdx = Math.min(Math.max(0, this.targetEndYear - this.currentCalendarYear), Math.max(0, p50Line.length - 1));
       this.updateHoveredYearReadout(defaultIdx);
 
-      const showFloorLine = this.protectPrincipalP10 && floorAmt > 0;
+      const activeGoalLines = (this.goalLines || []).filter(g => g.amount > 0);
+            const showFloorLine = this.protectPrincipalP10 && floorAmt > 0;
       const fullLifeMed: number[] = (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
       let lowestDrawdownVal = Infinity;
       let lowestDrawdownIdx = 0;
@@ -2102,7 +2113,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 autoSkip: true, maxTicksLimit: 10,
                 callback: (val: any) => {
                   const n = Number(val);
-                  const refVals = [3_000_000, 5_000_000, 10_000_000];
+                  const refVals = (this.goalLines || []).map(g => g.amount).filter(a => a > 0);
                   if (showFloorLine && floorAmt > 0) refVals.push(floorAmt);
                   if (refVals.some(rv => Math.abs(n - rv) <= rv * 0.03)) return '';
                   if (effectiveScale === 'logarithmic') {
@@ -2391,11 +2402,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               }
             }
             const liveLowAge = startAge + liveLowIdx;
-            const refs: { val: number; yText: string; color: string }[] = [
-              { val: 3_000_000, yText: `$3M (${liveCrossAge(3_000_000)})`, color: '#22d3ee' },
-              { val: 5_000_000, yText: `$5M (${liveCrossAge(5_000_000)})`, color: '#34d399' },
-              { val: 10_000_000, yText: `$10M (${liveCrossAge(10_000_000)})`, color: '#a78bfa' }
-            ];
+            const fmtGoalLbl = (amt: number) => amt >= 1_000_000 ? `$${(amt / 1_000_000).toFixed(amt % 1_000_000 === 0 ? 0 : 1)}M` : `$${Math.round(amt / 1000)}k`;
+            const refs: { val: number; yText: string; color: string }[] = activeGoalLines
+              .map((g: GoalLineItem) => ({ val: g.amount, yText: `${fmtGoalLbl(g.amount)} (${liveCrossAge(g.amount)})`, color: g.color }));
             if (showFloorLine && floorAmt > 0) {
               const fTxt = floorAmt >= 1_000_000
                 ? `$${(floorAmt / 1_000_000).toFixed(floorAmt % 1_000_000 === 0 ? 0 : 1)}M`

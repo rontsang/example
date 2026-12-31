@@ -19,6 +19,7 @@ const SCENARIO_KEYS = [
   'northrunway_income_streams_v1',
   'northrunway_income_notes_v1',
   'northrunway_life_events_v1',
+  'northrunway_goals_v1',
   'northrunway_spend_mode_v1',
   'northrunway_spend_pct_v1',
   'northrunway_spend_min_v1',

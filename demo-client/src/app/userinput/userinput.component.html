@@ -301,25 +301,38 @@
     </div>
   </div>
 
-  <!-- Goals & Safety Floor Group -->
+  <!-- Goals Group (linked to Burndown goal reference lines) -->
   <div class="input-group" [class.is-collapsed]="collapsedCards['goals']">
     <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['goals']" (click)="toggleCard('goals')" (keydown.enter)="toggleCard('goals')" (keydown.space)="$event.preventDefault(); toggleCard('goals')">
-      <span>Goals &amp; Safety Floor</span>
+      <span>Goals</span>
       <span class="collapse-chevron" [class.collapsed]="collapsedCards['goals']" aria-hidden="true">&#9662;</span>
     </h3>
     <div class="card-body" [class.collapsed]="collapsedCards['goals']">
-    <div class="starting-balances-grid">
-      <div class="balance-item">
-        <label for="targetAmtInput">Target Amount ($)</label>
-        <input appCurrencyFormat type="text" id="targetAmtInput" formControlName="targetFutureAmount">
+      <div class="goals-lines-list">
+        <div class="goal-line-row" *ngFor="let g of goalLines; let i = index">
+          <span class="goal-color-dot" [style.background]="g.color"></span>
+          <input appCurrencyFormat type="text" [(ngModel)]="g.amount" [ngModelOptions]="{standalone: true}" (change)="onGoalLinesChange()" (blur)="onGoalLinesChange()" class="goal-amount-input" [attr.aria-label]="'Goal ' + (i + 1) + ' amount'">
+          <button type="button" class="remove-rule-btn" *ngIf="goalLines.length > 1" (click)="removeGoalLine(i)" title="Remove goal" aria-label="Remove goal">&times;</button>
+        </div>
+        <button type="button" class="income-add-row-btn" (click)="addGoalLine()">+ Add goal</button>
+      </div>
+      <div class="starting-balances-grid" style="margin-top:8px;">
+        <div class="balance-item">
+          <label for="targetEndYearInput">First Goal By Year</label>
+          <input type="number" id="targetEndYearInput" min="2026" max="2100" step="1" formControlName="targetEndYear">
+        </div>
+      </div>
     </div>
-      <div class="balance-item">
-        <label for="targetEndYearInput">By Year</label>
-        <input type="number" id="targetEndYearInput" min="2026" max="2100" step="1" formControlName="targetEndYear">
-    </div>
-    </div>
+  </div>
 
-    <div class="sidebar-safety-slider">
+  <!-- Safety Floor Group -->
+  <div class="input-group" [class.is-collapsed]="collapsedCards['safety']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['safety']" (click)="toggleCard('safety')" (keydown.enter)="toggleCard('safety')" (keydown.space)="$event.preventDefault(); toggleCard('safety')">
+      <span>Safety Floor</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['safety']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['safety']">
+    <div class="sidebar-safety-slider" style="margin-top:0; padding-top:0; border-top:none;">
       <div class="sss-head">
         <span class="sss-end">Growth</span>
         <span class="sss-mode">{{ safetyProfileLabel }}</span>

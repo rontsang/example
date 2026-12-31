@@ -4,7 +4,7 @@ import { DataService } from './../data.service';
 import {HttpClient} from "@angular/common/http";
 import {SharedDataService} from "../services/SharedDataService";
 // import { CurrencyFormatDirective } from './currency-format.directive';
-import {SharedService} from "../services/SharedService";
+import {SharedService, GoalLineItem, DEFAULT_GOAL_LINES} from "../services/SharedService";
 import { PipeHelperService } from '../services/PipeHelperService';
 import { debounceTime } from 'rxjs/operators';
 import { LocalOptimizerService } from '../services/local-optimizer.service';
@@ -91,6 +91,30 @@ export class UserInputComponent implements OnInit, OnDestroy {
   incomeStreams: { label: string; amount: number }[] = [];
   collapsedCards: Record<string, boolean> = {};
   safetySliderVal = 50;
+  goalLines: GoalLineItem[] = DEFAULT_GOAL_LINES.map(g => ({ ...g }));
+  private readonly goalPalette = ['#22d3ee', '#34d399', '#a78bfa', '#f472b6', '#fb923c', '#60a5fa', '#2dd4bf'];
+
+  addGoalLine(): void {
+    const maxAmt = this.goalLines.reduce((m, g) => Math.max(m, Number(g.amount) || 0), 0);
+    const nextAmt = maxAmt > 0 ? Math.round((maxAmt + 5_000_000) / 1_000_000) * 1_000_000 : 1_000_000;
+    const color = this.goalPalette[this.goalLines.length % this.goalPalette.length];
+    this.goalLines.push({ id: `g_${Date.now()}`, amount: nextAmt, color });
+    this.onGoalLinesChange();
+  }
+
+  removeGoalLine(idx: number): void {
+    if (this.goalLines.length <= 1) return;
+    this.goalLines.splice(idx, 1);
+    this.onGoalLinesChange();
+  }
+
+  onGoalLinesChange(): void {
+    const firstAmt = Math.max(0, Number(String(this.goalLines[0]?.amount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+    if (firstAmt > 0 && Number(this.userForm.get('targetFutureAmount')?.value) !== firstAmt) {
+      this.userForm.patchValue({ targetFutureAmount: firstAmt }, { emitEvent: true });
+    }
+    this.sharedService.setGoalLines(this.goalLines);
+  }
   get safetyProfileLabel(): string {
     const v = this.safetySliderVal;
     if (v <= 10) return 'Max Growth';
@@ -320,6 +344,9 @@ export class UserInputComponent implements OnInit, OnDestroy {
     });}
 
   ngOnInit(): void {
+    this.sharedService.goalLines$.subscribe(list => {
+      this.goalLines = list.map(g => ({ ...g }));
+    });
     this.sharedService.safetySlider$.subscribe(v => {
       this.safetySliderVal = v;
     });
