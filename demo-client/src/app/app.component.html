@@ -27,10 +27,8 @@
             </div>
           </div>
           <div class="scn-new-row">
-            <input type="text" class="scn-new-input" [(ngModel)]="newScenarioName" placeholder="New setup name..." (keydown.enter)="createNewScenario()">
-            <button type="button" class="scn-action-btn primary" (click)="createNewScenario()">+ New</button>
+            <button type="button" class="scn-action-btn primary" style="width: 100%;" (click)="createNewScenario()">+ New</button>
           </div>
-          <button type="button" class="scn-dup-current-btn" (click)="duplicateScenario(activeScenarioId, $event)">&#10064; Duplicate current setup</button>
         </div>
       </div>
     </div>
