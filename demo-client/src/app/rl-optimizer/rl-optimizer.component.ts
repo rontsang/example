@@ -2067,7 +2067,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             y: {
               type: effectiveScale,
               afterFit(axis: any) {
-                axis.width = Math.max(axis.width, 108);
+                axis.width = Math.max(axis.width, 122);
               },
               border: { color: 'rgba(255, 255, 255, 0.06)' },
               beginAtZero: effectiveScale === 'linear',
@@ -2416,16 +2416,19 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 c.lineTo(area.right, yLow);
                 c.stroke();
                 c.setLineDash([]);
-                const lowTxt = liveLowVal >= 1_000_000
-                  ? `$${(liveLowVal / 1_000_000).toFixed(1)}M`
-                  : `$${Math.round(liveLowVal / 1000)}k`;
-                const collides = refs.some(r => Math.abs(yScale.getPixelForValue(r.val) - yLowDraw) < 14);
-                if (!collides) {
-                  c.font = '600 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
-                  c.textAlign = 'right';
-                  c.fillStyle = '#fbbf24';
-                  c.fillText(`${lowTxt} (Age ${liveLowAge})`, area.left - 8, yLowDraw);
+                const lowTxt = `$${(liveLowVal / 1_000_000).toFixed(1)}M`;
+                let yLowLabel = yLowDraw;
+                for (const r of refs) {
+                  const ry = yScale.getPixelForValue(r.val);
+                  if (Number.isFinite(ry) && Math.abs(ry - yLowLabel) < 13) {
+                    yLowLabel = yLowLabel <= ry ? ry - 13 : ry + 13;
+                  }
                 }
+                yLowLabel = Math.max(area.top + 7, Math.min(area.bottom - 7, yLowLabel));
+                c.font = '600 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
+                c.textAlign = 'right';
+                c.fillStyle = '#fbbf24';
+                c.fillText(`${lowTxt} (Max DD)`, area.left - 8, yLowLabel);
                 c.restore();
               }
             }
