@@ -94,7 +94,10 @@
   <div class="input-group" [class.is-collapsed]="collapsedCards['spending']">
     <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['spending']" (click)="toggleCard('spending')" (keydown.enter)="toggleCard('spending')" (keydown.space)="$event.preventDefault(); toggleCard('spending')">
       <span>Spending</span>
-      <span class="collapse-chevron" [class.collapsed]="collapsedCards['spending']" aria-hidden="true">&#9662;</span>
+      <span style="display:inline-flex; align-items:center; gap:10px; margin-left:auto;">
+        <span class="income-total-val" style="padding-right:0;">${{ spendingHeaderTotal | number:'1.0-0' }}</span>
+        <span class="collapse-chevron" [class.collapsed]="collapsedCards['spending']" aria-hidden="true">&#9662;</span>
+      </span>
     </h3>
     <div class="card-body" [class.collapsed]="collapsedCards['spending']">
     <div class="row row-income-spend spend-card-stack">
@@ -156,7 +159,10 @@
   <div class="input-group" [class.is-collapsed]="collapsedCards['accounts']">
     <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['accounts']" (click)="toggleCard('accounts')" (keydown.enter)="toggleCard('accounts')" (keydown.space)="$event.preventDefault(); toggleCard('accounts')">
       <span>Accounts</span>
-      <span class="collapse-chevron" [class.collapsed]="collapsedCards['accounts']" aria-hidden="true">&#9662;</span>
+      <span style="display:inline-flex; align-items:center; gap:10px; margin-left:auto;">
+        <span class="income-total-val" style="padding-right:0;">${{ startingNetWorth | number:'1.0-0' }}</span>
+        <span class="collapse-chevron" [class.collapsed]="collapsedCards['accounts']" aria-hidden="true">&#9662;</span>
+      </span>
     </h3>
     <div class="card-body" [class.collapsed]="collapsedCards['accounts']">
     
@@ -380,9 +386,9 @@
     </h3>
     <div class="card-body" [class.collapsed]="collapsedCards['safety']">
     <div class="sidebar-safety-slider" style="margin-top:0; padding-top:0; border-top:none;">
+      <div class="sss-mode" style="text-align:center; margin-bottom:2px;">{{ safetyProfileLabel }}</div>
       <div class="sss-head">
         <span class="sss-end">Growth</span>
-        <span class="sss-mode">{{ safetyProfileLabel }}</span>
         <span class="sss-end">Conservative</span>
       </div>
       <input type="range" class="sss-range" min="0" max="100" step="1" [value]="safetySliderVal" (input)="onSidebarSafetySlider($any($event.target).value)">
@@ -392,43 +398,46 @@
       <div class="safety-floor-header">
         <label class="safety-checkbox-label">
           <input type="checkbox" formControlName="protectPrincipalP10" class="safety-checkbox">
-          <span>Safety floor</span>
+          <span [style.color]="userForm.value.protectPrincipalP10 ? '#f1f5f9' : '#94a3b8'">Safety floor</span>
         </label>
-        <button type="button" class="add-rule-btn" (click)="addSafetyRule()">+ Add</button>
-    </div>
+        <button type="button" class="add-rule-btn" *ngIf="userForm.value.protectPrincipalP10" (click)="addSafetyRule()">+ Add</button>
+      </div>
 
-      <div class="safety-rule-row">
-        <span class="safety-text">Never under</span>
-        <input appCurrencyFormat type="text" formControlName="safetyFloorAmount" class="safety-input safety-amount-input">
-        <span class="safety-text">worst</span>
-        <div class="safety-pct-wrap">
-          <input type="number" min="1" max="50" step="1" formControlName="safetyFloorWorstPct" class="safety-input safety-pct-input">
-          <span class="safety-pct-suffix">%</span>
-    </div>
-        <span style="width: 18px; flex: 0 0 18px;" aria-hidden="true"></span>
-    </div>
+      <ng-container *ngIf="userForm.value.protectPrincipalP10">
+        <div class="safety-rule-row">
+          <span class="safety-text">Never under</span>
+          <input appCurrencyFormat type="text" formControlName="safetyFloorAmount" class="safety-input safety-amount-input">
+          <span class="safety-text">worst</span>
+          <div class="safety-pct-wrap">
+            <input type="number" min="1" max="50" step="1" formControlName="safetyFloorWorstPct" class="safety-input safety-pct-input">
+            <span class="safety-pct-suffix">%</span>
+          </div>
+          <span *ngIf="extraSafetyRules.length" style="width: 18px; flex: 0 0 18px;" aria-hidden="true"></span>
+        </div>
 
-      <div *ngFor="let rule of extraSafetyRules; let i = index" class="safety-rule-row">
-        <span class="safety-text">Never under</span>
-        <input appCurrencyFormat type="text" [(ngModel)]="rule.amount" [ngModelOptions]="{standalone: true}" (change)="onSafetyRulesChange()" class="safety-input safety-amount-input">
-        <span class="safety-text">worst</span>
-        <div class="safety-pct-wrap">
-          <input type="number" [(ngModel)]="rule.worstPct" [ngModelOptions]="{standalone: true}" (change)="onSafetyRulesChange()" min="1" max="50" class="safety-input safety-pct-input">
-          <span class="safety-pct-suffix">%</span>
-    </div>
-        <button type="button" class="remove-rule-btn" (click)="removeSafetyRule(i)" title="Remove rule" aria-label="Remove safety rule">×</button>
-    </div>
-          <label class="safety-checkbox-label" *ngIf="userForm.value.protectPrincipalP10" style="margin-top: 2px; font-size: 12.5px; color: #b4b1a9;">
-        <input type="checkbox" formControlName="floorLockGuardrail" class="safety-checkbox">
-        <span>Floor-lock spend guardrail <span class="info-icon tooltip-left" data-tooltip="When ON, automatically trims discretionary spending by up to 35% whenever the portfolio approaches your safety floor, then restores full spending once recovered.">i</span></span>
-      </label>
+        <div *ngFor="let rule of extraSafetyRules; let i = index" class="safety-rule-row">
+          <span class="safety-text">Never under</span>
+          <input appCurrencyFormat type="text" [(ngModel)]="rule.amount" [ngModelOptions]="{standalone: true}" (change)="onSafetyRulesChange()" class="safety-input safety-amount-input">
+          <span class="safety-text">worst</span>
+          <div class="safety-pct-wrap">
+            <input type="number" [(ngModel)]="rule.worstPct" [ngModelOptions]="{standalone: true}" (change)="onSafetyRulesChange()" min="1" max="50" class="safety-input safety-pct-input">
+            <span class="safety-pct-suffix">%</span>
+          </div>
+          <button type="button" class="remove-rule-btn" (click)="removeSafetyRule(i)" title="Remove rule" aria-label="Remove safety rule">&times;</button>
+        </div>
+
+        <label class="safety-checkbox-label safety-sub-toggle">
+          <input type="checkbox" formControlName="floorLockGuardrail" class="safety-checkbox">
+          <span>Floor-lock spend guardrail <span class="info-icon tooltip-left" data-tooltip="When ON, automatically trims discretionary spending by up to 35% whenever the portfolio approaches your safety floor, then restores full spending once recovered.">i</span></span>
+        </label>
+      </ng-container>
     </div>
 
     <div class="safety-floor-section">
       <div class="safety-floor-header">
-        <label class="safety-checkbox-label" title="Reduces real spending 10% at age 65 and 18% at age 75 (Go-Go / Slow-Go / No-Go)">
+        <label class="safety-checkbox-label">
           <input type="checkbox" formControlName="enableSpendingSmile" class="safety-checkbox">
-          <span>Spending smile (65+)</span>
+          <span>Spending smile (65+) <span class="info-icon tooltip-left" data-tooltip="Models the retirement 'Go-Go / Slow-Go / No-Go' curve: reduces real lifestyle spending by 10% at age 65 and 18% at age 75 (excluding late-life care spikes).">i</span></span>
         </label>
       </div>
 
