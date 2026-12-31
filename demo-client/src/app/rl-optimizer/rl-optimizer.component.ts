@@ -408,7 +408,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v1';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v2';
 
   private computeEvalCacheKey(): string {
     try {
@@ -1672,7 +1672,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
     const preCacheKey = this.computeEvalCacheKey();
     const cached = this.loadCachedEval(preCacheKey);
-    if (cached && cached.result?.densityCloud) {
+    if (cached && cached.result?.densityCloud && cached.result?.pathComparison?.rlTrajectory?.steps?.[1]?.taxableIncome !== undefined) {
       this.tfsaEtf = cached.tfsaEtf || this.tfsaEtf;
       this.rrspEtf = cached.rrspEtf || this.rrspEtf;
       this.margEtf = cached.margEtf || this.margEtf;
@@ -3284,37 +3284,51 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               markers.push({ age: Number(ev.startAge), label: String(ev.label || ev.name || 'Event').trim().slice(0, 18) });
             }
           }
-          markers.sort((a, b) => a.age - b.age);
+          // Group markers sharing the same age so stacked events display as "A / + / B" with one clean dashed line below
+          const byAge = new Map<number, string[]>();
+          for (const mk of markers) {
+            const list = byAge.get(mk.age) || [];
+            list.push(mk.label);
+            byAge.set(mk.age, list);
+          }
+          const groups = Array.from(byAge.entries())
+            .sort((a, b) => a[0] - b[0])
+            .map(([age, labels]) => ({ age, lines: labels.flatMap((lbl, i) => (i > 0 ? ['+', lbl] : [lbl])) }));
           const c = chart.ctx;
           c.save();
           c.font = '600 9.5px "Roboto Mono", monospace';
-          const placed: { x: number; y: number; tw: number }[] = [];
-          for (const mk of markers) {
-            const idx = ages.indexOf(mk.age);
+          const lineH = 11;
+          const placed: { x: number; yTop: number; yBot: number; tw: number }[] = [];
+          for (const grp of groups) {
+            const idx = ages.indexOf(grp.age);
             if (idx < 0) continue;
             const x = xScale.getPixelForValue(idx);
             if (x < area.left + 2 || x > area.right - 2) continue;
-            const tw = c.measureText(mk.label).width;
-            let py = area.top + 8;
+            const tw = Math.max(...grp.lines.map(l => c.measureText(l).width));
+            let yTop = area.top + 8;
+            const totalH = (grp.lines.length - 1) * lineH;
             for (const prev of placed) {
-              if (Math.abs(x - prev.x) < (tw + prev.tw) / 2 + 10 && Math.abs(py - prev.y) < 13) {
-                py = prev.y + 13;
+              if (Math.abs(x - prev.x) < (tw + prev.tw) / 2 + 10 && yTop <= prev.yBot + 6 && (yTop + totalH) >= prev.yTop - 6) {
+                yTop = prev.yBot + 14;
               }
             }
-            placed.push({ x, y: py, tw });
+            const yBot = yTop + totalH;
+            placed.push({ x, yTop, yBot, tw });
             c.beginPath();
             c.strokeStyle = 'rgba(236, 239, 244, 0.45)';
             c.lineWidth = 1.1;
             c.setLineDash([4, 3]);
-            c.moveTo(x, py + 8);
+            c.moveTo(x, yBot + 8);
             c.lineTo(x, area.bottom);
             c.stroke();
             c.setLineDash([]);
             const px = Math.max(area.left + tw / 2 + 2, Math.min(area.right - tw / 2 - 2, x));
-            c.fillStyle = '#eceff4';
             c.textAlign = 'center';
             c.textBaseline = 'middle';
-            c.fillText(mk.label, px, py);
+            grp.lines.forEach((line, li) => {
+              c.fillStyle = line === '+' ? '#cbd5e1' : '#eceff4';
+              c.fillText(line, px, yTop + li * lineH);
+            });
           }
           c.restore();
         }
