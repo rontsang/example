@@ -50,14 +50,21 @@
       <div class="col">
         <label for="lifeExpInput">Life Expectancy</label>
         <input type="number" id="lifeExpInput" min="30" max="115" step="1" formControlName="lifeExpectancy">
-    </div>
-      <div class="col">
-        <label for="incomeNumber">
-          Income
-          <span class="income-pretax-hint">pre-tax</span>
-        </label>
-        <span class="income-total-val">${{ incomeStreamsTotal | number:'1.0-0' }}</span>
       </div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Income Streams Group -->
+  <div class="input-group" [class.is-collapsed]="collapsedCards['income']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['income']" (click)="toggleCard('income')" (keydown.enter)="toggleCard('income')" (keydown.space)="$event.preventDefault(); toggleCard('income')">
+      <span>Income <span class="income-pretax-hint" style="margin-left:6px; font-weight:500; text-transform:none; letter-spacing:0;">pre-tax</span></span>
+      <span style="display:inline-flex; align-items:center; gap:10px; margin-left:auto;">
+        <span class="income-total-val" style="padding-right:0;">${{ incomeStreamsTotal | number:'1.0-0' }}</span>
+        <span class="collapse-chevron" [class.collapsed]="collapsedCards['income']" aria-hidden="true">&#9662;</span>
+      </span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['income']">
       <div class="income-streams-list">
         <div class="income-stream-row" *ngFor="let st of incomeStreams; let i = index">
           <button type="button" class="income-stream-del" (click)="removeIncomeStream(i)" title="Remove stream">&times;</button>
@@ -80,7 +87,6 @@
         </div>
         <button type="button" class="income-add-row-btn" (click)="addIncomeStream()">+ Add income stream</button>
       </div>
-    </div>
     </div>
   </div>
 
