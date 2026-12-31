@@ -119,6 +119,10 @@
           <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()">
         </label>
       </div>
+      <label class="safety-checkbox-label" *ngIf="spendMode === 'pct'" style="margin-top:2px; font-size:12.5px; color:#b4b1a9;">
+        <input type="checkbox" class="safety-checkbox" [(ngModel)]="spendDynamicPct" [ngModelOptions]="{standalone: true}" (change)="onSpendDynamicPctChange()">
+        <span>Dynamic ({{ spendDynamicLowPct }}%?{{ spendDynamicHighPct }}%) <span class="info-icon tooltip-left" data-tooltip="Deviates from your base % based on annual market return: lowers toward 0.7? in bad years (<-5%) and raises toward 1.25? in strong years (>+10%), always clamped by Min/Max.">i</span></span>
+      </label>
       <div class="segmented-control spend-rule-control" *ngIf="spendMode === 'amount'">
         <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'auto'" (click)="setSpendingRule('auto')" title="Optimizer tests all spending rules and picks the best">Auto</button>
         <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'guyton_klinger'" (click)="setSpendingRule('guyton_klinger')" title="Guyton-Klinger guardrails: raise in booms (up to 2×), trim/freeze in bears">G-K</button>

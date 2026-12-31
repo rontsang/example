@@ -1303,7 +1303,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         ? {
             pct: Number(this.inputData.spendPctOfNetWorth),
             minAmount: Math.max(0, Number(this.inputData?.spendMinAmount) || 0),
-            maxAmount: Math.max(0, Number(this.inputData?.spendMaxAmount) || 0)
+            maxAmount: Math.max(0, Number(this.inputData?.spendMaxAmount) || 0),
+            dynamicPct: Boolean(this.inputData?.spendDynamicPct)
           }
         : undefined,
       backToWorkConfig: this.inputData?.enableBackToWork

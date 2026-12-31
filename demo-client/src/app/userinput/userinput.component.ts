@@ -85,6 +85,13 @@ export class UserInputComponent implements OnInit, OnDestroy {
   spendPctOfNetWorth: number = 4.0;
   spendMinAmount: number = 50000;
   spendMaxAmount: number = 250000;
+  spendDynamicPct: boolean = false;
+  get spendDynamicLowPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * 0.70).toFixed(1); }
+  get spendDynamicHighPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * 1.25).toFixed(1); }
+  onSpendDynamicPctChange(): void {
+    try { localStorage.setItem('northrunway_spend_dynamic_pct_v1', this.spendDynamicPct ? '1' : '0'); } catch {}
+    this.emitCombinedInputData();
+  }
   spendingRuleOverride: 'auto' | 'guyton_klinger' | 'crash_trim_10' | 'rigid' = 'auto';
   incomeNotes: string = '';
   showIncomeNotes: boolean = false;
@@ -277,6 +284,7 @@ export class UserInputComponent implements OnInit, OnDestroy {
       spendPctOfNetWorth: this.spendPctOfNetWorth,
       spendMinAmount: this.spendMinAmount,
       spendMaxAmount: this.spendMaxAmount,
+      spendDynamicPct: this.spendDynamicPct,
       spendingRuleOverride: this.spendingRuleOverride,
       extraSafetyRules: this.extraSafetyRules.map(r => ({
         amount: Number(r.amount) || 0,
@@ -488,6 +496,8 @@ export class UserInputComponent implements OnInit, OnDestroy {
     try {
       const savedMode = localStorage.getItem('northrunway_spend_mode_v1');
       if (savedMode === 'amount' || savedMode === 'pct') this.spendMode = savedMode;
+      const savedDyn = localStorage.getItem('northrunway_spend_dynamic_pct_v1');
+      if (savedDyn === '1' || savedDyn === '0') this.spendDynamicPct = savedDyn === '1';
       const savedPct = Number(localStorage.getItem('northrunway_spend_pct_v1'));
       if (savedPct > 0 && savedPct <= 25) this.spendPctOfNetWorth = savedPct;
     } catch {}
