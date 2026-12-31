@@ -1530,3 +1530,13 @@
   letter-spacing: 0.06em;
   color: #eceff4;
 }
+
+
+.chart-settings-menu::before {
+  content: '';
+  position: absolute;
+  top: -10px;
+  left: 0;
+  right: 0;
+  height: 10px;
+}

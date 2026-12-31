@@ -137,6 +137,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   showLines: boolean = true;
   get chartVisualMode(): 'lines' | 'heatmap' { return this.showHeatmap ? 'heatmap' : 'lines'; }
   chartSettingsOpen = false;
+  private chartSettingsHoverTimer: any = null;
   goalLines: GoalLineItem[] = DEFAULT_GOAL_LINES.map(g => ({ ...g }));
   private currentDisplayedBands: FluidPreviewBands | null = null;
   private morphRafId: number | null = null;
@@ -983,6 +984,19 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       console.error('Fluid safety refine failed:', err);
       this.fluidSyncState = 'exact';
     }
+  }
+
+  openChartSettings(): void {
+    if (this.chartSettingsHoverTimer) { clearTimeout(this.chartSettingsHoverTimer); this.chartSettingsHoverTimer = null; }
+    this.chartSettingsOpen = true;
+  }
+
+  scheduleCloseChartSettings(): void {
+    if (this.chartSettingsHoverTimer) clearTimeout(this.chartSettingsHoverTimer);
+    this.chartSettingsHoverTimer = setTimeout(() => {
+      this.chartSettingsOpen = false;
+      this.chartSettingsHoverTimer = null;
+    }, 220);
   }
 
   toggleChartSettings(): void {

@@ -49,7 +49,7 @@
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
             &#9679; Computing case {{ mcRefiningCount }}
           </span>
-          <div class="chart-settings-wrap" (mouseenter)="chartSettingsOpen = true" (mouseleave)="chartSettingsOpen = false">
+          <div class="chart-settings-wrap" (mouseenter)="openChartSettings()" (mouseleave)="scheduleCloseChartSettings()">
             <button type="button" class="chart-settings-btn" [class.active]="chartSettingsOpen" (click)="toggleChartSettings()" title="Chart display settings" aria-label="Chart display settings">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
