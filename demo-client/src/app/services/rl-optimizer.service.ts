@@ -2116,7 +2116,7 @@ export class RlOptimizerService {
         }
       }
 
-      if ((r + 1) % 25 === 0 || r === config.evalRuns - 1) {
+      if ((r + 1) % 10 === 0 || r === config.evalRuns - 1) {
         const avgLifeSoFar = rlLifespans.reduce((a, b) => a + b, 0) / rlLifespans.length;
         const avgTaxSoFar = rlTaxes.reduce((a, b) => a + b, 0) / rlTaxes.length;
         const prog: TrainingProgress = {
@@ -2129,8 +2129,8 @@ export class RlOptimizerService {
         trainingHistory.push(prog);
         if (onProgress) {
           onProgress(prog);
-          await new Promise(resolve => setTimeout(resolve, 0));
         }
+        await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
 

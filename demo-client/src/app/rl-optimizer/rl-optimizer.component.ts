@@ -794,10 +794,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     return Math.round(diff);
   }
 
+  private _rlVsRandCacheKey = '';
+  private _rlVsRandCacheVal: { label: string; rl: string; rand: string; delta: string; positive: boolean; emphasize?: boolean }[] | null = null;
+
   get rlVsRandomComparison(): { label: string; rl: string; rand: string; delta: string; positive: boolean; emphasize?: boolean }[] | null {
     const rl = this.result?.rlStats;
     const rnd = this.result?.randomStats;
     if (!rl || !rnd || typeof rl.avgNetLegacy !== 'number' || typeof rnd.avgNetLegacy !== 'number') return null;
+    const cKey = `${rl.avgLifetimeTaxes}|${rl.avgNetLegacy}|${rnd.avgLifetimeTaxes}|${rnd.avgNetLegacy}|${this.dollarMode}|${this.currentAge}|${this.lifeExpectancy}`;
+    if (cKey === this._rlVsRandCacheKey && this._rlVsRandCacheVal) return this._rlVsRandCacheVal;
     const horizon = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
     const dLife = this.dollarMode === 'real' ? Math.pow(1.025, horizon * 0.6) : 1;
     const dEnd = this.dollarMode === 'real' ? Math.pow(1.025, horizon) : 1;
@@ -813,13 +818,16 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const rndTotal = rndLifeAt + rndLeg;
     const fmt = (v: number) => this.fmtShort(Math.round(v));
     const fmtD = (v: number) => this.fmtSignedShort(Math.round(v));
-    return [
+    const rows = [
       { label: 'After-Tax Taken Out (Lifetime)', rl: fmt(rlLifeAt), rand: fmt(rndLifeAt), delta: fmtD(rlLifeAt - rndLifeAt), positive: rlLifeAt >= rndLifeAt - 500 },
       { label: 'Legacy at Age ' + this.lifeExpectancy + ' (After Death Tax)', rl: fmt(rlLeg), rand: fmt(rndLeg), delta: fmtD(rlLeg - rndLeg), positive: rlLeg >= rndLeg - 500 },
       { label: 'Lifetime Taxes Paid', rl: fmt(rlTax), rand: fmt(rndTax), delta: fmtD(rlTax - rndTax), positive: rlTax <= rndTax + 500 },
       { label: 'Death Tax Paid (CRA Terminal)', rl: fmt(rlDTax), rand: fmt(rndDTax), delta: fmtD(rlDTax - rndDTax), positive: rlDTax <= rndDTax + 500 },
       { label: 'Total After-Tax Value (Out + Legacy)', rl: fmt(rlTotal), rand: fmt(rndTotal), delta: fmtD(rlTotal - rndTotal), positive: rlTotal >= rndTotal - 500, emphasize: true }
     ];
+    this._rlVsRandCacheKey = cKey;
+    this._rlVsRandCacheVal = rows;
+    return rows;
   }
 
   get taxesSavedRandomTooltip(): string {
@@ -1923,6 +1931,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         cfg,
         (prog: TrainingProgress) => {
           this.currentEpisode = prog.episode;
+          this.evalRuns = prog.totalEpisodes;
           this.progressPct = Math.round((prog.episode / prog.totalEpisodes) * 100);
           this.latestAvgLifespan = prog.avgLifespan;
         },
@@ -1983,9 +1992,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           for (const [t, r, m, lbl] of conservativeLadder) {
             if (`${t}_${r}_${m}` === initKey) continue;
             this.tfsaEtf = t; this.rrspEtf = r; this.margEtf = m;
+            const fastCfg = { ...this.getCurrentConfig(), evalRuns: 24, rrspMeltdownMode: 'none' as const };
             const candRes = await this.rlOptimizerService.trainAndEvaluate(
               this.inputData,
-              this.getCurrentConfig(),
+              fastCfg,
               () => {},
               this.selectedPathScenario
             );
@@ -2046,15 +2056,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.progressPct = 100;
       this.isTraining = false;
       setTimeout(() => {
-        this.renderCharts();
-        this.runProgressiveMonteCarlo(++this.mcRefineSeq);
+          this.renderCharts();
+          setTimeout(() => this.runProgressiveMonteCarlo(++this.mcRefineSeq), 250);
       }, 20);
     }
   }
 
   private async runProgressiveMonteCarlo(seq: number): Promise<void> {
     if (!this.inputData || !this.result?.densityCloud) return;
-    const tiers = [160, 320, 500];
+    const tiers = [140, 240];
     const getBands = (res: any): number[][] => {
       const dc = res?.densityCloud?.mpcQuantiles || res?.densityCloud?.rlQuantiles || {};
       const p50: number[] = dc.p50 || [];
