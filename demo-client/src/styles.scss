@@ -343,3 +343,12 @@ app-root {
   border-color: #3d4658 !important;
   border-top-color: #88c0d0 !important;
 }
+
+
+/* Desktop: no outer body scrollbar */
+@media (min-width: 1025px) {
+  html, body {
+    overflow: hidden !important;
+    height: 100vh !important;
+  }
+}
