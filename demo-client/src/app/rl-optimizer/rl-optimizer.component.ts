@@ -140,27 +140,33 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   private sliderRefineSeq: number = 0;
   bellCurveFillPath: string = "";
   bellCurveStrokePath: string = "";
+  bellGradPeakPct: string = "50%";
+  bellGradLeftBluePct: string = "25%";
+  bellGradRightBluePct: string = "75%";
+  bellGradTailLeftPct: string = "8%";
+  bellGradTailRightPct: string = "92%";
   bellCurveMarkers: { dotX: number; dotY: number; labelX: number; key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; color: string }[] = [];
 
   private computeDynamicBellCurve(raw: { btm01: number; btm1: number; bottom5: number; bottom10: number; median: number; top10: number; top5: number }): void {
     const baseY = 54;
     const minX = 14;
     const maxX = 626;
-    const labelXs: Record<string, number> = {
-      btm01: 46, btm1: 126, bottom5: 206, bottom10: 288, median: 384, top10: 486, top5: 584
-    };
-    const meta: { key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; z: number; color: string }[] = [
-      { key: "btm01",    pct: "0.1%",  z: -3.09, color: "#fb7185" },
-      { key: "btm1",     pct: "1%",    z: -2.33, color: "#f87171" },
-      { key: "bottom5",  pct: "2.5%",  z: -1.96, color: "#f87171" },
-      { key: "bottom10", pct: "10%",   z: -1.28, color: "#fca5a5" },
-      { key: "median",   pct: "50%",   z:  0.00, color: "#fde047" },
-      { key: "top10",    pct: "90%",   z:  1.28, color: "#60a5fa" },
-      { key: "top5",     pct: "97.5%", z:  1.96, color: "#93c5fd" }
-    ];
+    const selTail = this.activeTailOption;
 
-    // Fixed global log-dollar axis across the full horizon so the ENTIRE bell curve
-    // physically translates rightward AND widens as wealth grows from Age 34 -> 85!
+    // Always match the active TAIL slider setting (never show 0.1% if Tail is set to 1%, etc.)
+    const allStops: { key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pctNum: number; pct: string; z: number; color: string }[] = [
+      { key: "btm01",    pctNum: 0.1,  pct: "0.1%",  z: -3.09, color: "#fb7185" },
+      { key: "btm1",     pctNum: 1.0,  pct: "1%",    z: -2.33, color: "#f87171" },
+      { key: "bottom5",  pctNum: 2.5,  pct: "2.5%",  z: -1.96, color: "#fb923c" },
+      { key: "bottom10", pctNum: 10.0, pct: "10%",   z: -1.28, color: "#38bdf8" },
+      { key: "median",   pctNum: 50.0, pct: "50%",   z:  0.00, color: "#fde047" },
+      { key: "top10",    pctNum: 90.0, pct: "90%",   z:  1.28, color: "#60a5fa" },
+      { key: "top5",     pctNum: 97.5, pct: "97.5%", z:  1.96, color: "#93c5fd" }
+    ];
+    const activeStops = allStops.filter(s => s.pctNum >= 50 || s.pctNum >= selTail.pct - 0.001);
+
+    // Fixed global log-dollar axis across the full horizon for true left->right growth & widening,
+    // with the gradient dynamically centered on peakX so the 50% median peak is ALWAYS gold!
     const med = Math.max(1000, raw.median || 1000);
     const lo10 = Math.max(1000, Math.min(med, raw.bottom10 || med));
     const hi90 = Math.max(med, raw.top10 || med);
@@ -190,33 +196,49 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const logSpan = Math.max(0.15, logMax - logMin);
     const xOf = (v: number) => minX + ((Math.log(Math.max(1000, v)) - logMin) / logSpan) * (maxX - minX);
 
-    const peakX = +Math.max(minX + 18, Math.min(maxX - 18, xOf(med))).toFixed(1);
-    const sigPxL = Math.max(7, (xOf(med) - xOf(lo10)) / 1.2816);
-    const sigPxR = Math.max(7, (xOf(hi90) - xOf(med)) / 1.2816);
-
-    // Peak height subtly drops as distribution widens (visual area conservation)
+    const peakX = +Math.max(minX + 24, Math.min(maxX - 24, xOf(med))).toFixed(1);
+    const sigPxL = Math.max(10, (xOf(med) - xOf(lo10)) / 1.2816);
+    const sigPxR = Math.max(10, (xOf(hi90) - xOf(med)) / 1.2816);
     const spreadRatio = Math.max(0, Math.min(1, Math.log(hi975 / lo025) / logSpan));
-    const amp = +(48 - 18 * spreadRatio).toFixed(2);
+    const amp = +(47 - 16 * spreadRatio).toFixed(2);
+
+    // Clip left tail to the active TAIL slider z-score so curve visually matches the selected tail
+    const curveLeftX = Math.max(minX, Math.round(peakX - selTail.z * sigPxL));
+    const curveRightX = Math.min(maxX, Math.round(peakX + 2.35 * sigPxR));
+
     const yAtX = (x: number) => {
       const dx = x - peakX;
       const sig = dx < 0 ? sigPxL : sigPxR;
       const z = dx / sig;
       return +(baseY - amp * Math.exp(-0.5 * z * z)).toFixed(2);
     };
+
+    // Sync gradient stops directly to peakX so the median peak is ALWAYS bright gold
+    const pctOfX = (x: number) => `${Math.max(0, Math.min(100, (x / 640) * 100)).toFixed(1)}%`;
+    this.bellGradPeakPct = pctOfX(peakX);
+    this.bellGradLeftBluePct = pctOfX(peakX - 1.25 * sigPxL);
+    this.bellGradRightBluePct = pctOfX(peakX + 1.25 * sigPxR);
+    this.bellGradTailLeftPct = pctOfX(curveLeftX);
+    this.bellGradTailRightPct = pctOfX(curveRightX);
+
     const pts: string[] = [];
-    for (let x = minX; x <= maxX; x += 4) {
+    for (let x = curveLeftX; x <= curveRightX; x += 4) {
       pts.push(`${x},${yAtX(x)}`);
     }
-    this.bellCurveStrokePath = `M ${pts[0]} L ${pts.slice(1).join(" L ")}`;
-    this.bellCurveFillPath = `M ${minX},${baseY} L ${pts.join(" L ")} L ${maxX},${baseY} Z`;
+    if (pts.length >= 2) {
+      this.bellCurveStrokePath = `M ${pts[0]} L ${pts.slice(1).join(" L ")}`;
+      this.bellCurveFillPath = `M ${curveLeftX},${baseY} L ${pts.join(" L ")} L ${curveRightX},${baseY} Z`;
+    }
 
-    this.bellCurveMarkers = meta.map(m => {
+    this.bellCurveMarkers = activeStops.map((m, idx) => {
       const sig = m.z < 0 ? sigPxL : sigPxR;
-      const dotX = +Math.max(minX + 4, Math.min(maxX - 4, peakX + m.z * sig)).toFixed(1);
+      const dotX = +Math.max(curveLeftX, Math.min(curveRightX, peakX + m.z * sig)).toFixed(1);
+      const frac = activeStops.length > 1 ? idx / (activeStops.length - 1) : 0.5;
+      const labelX = +(46 + frac * (584 - 46)).toFixed(1);
       return {
         dotX,
         dotY: yAtX(dotX),
-        labelX: labelXs[m.key],
+        labelX,
         key: m.key,
         pct: m.pct,
         color: m.color
@@ -1340,7 +1362,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   private async runProgressiveMonteCarlo(seq: number): Promise<void> {
     if (!this.inputData || !this.result?.densityCloud) return;
-    const tiers = [120, 200, 320, 480, 700, 1000, 1400, 1900];
+    const tiers = [160, 320, 500];
     const getBands = (res: any): number[][] => {
       const dc = res?.densityCloud?.mpcQuantiles || res?.densityCloud?.rlQuantiles || {};
       const p50: number[] = dc.p50 || [];
@@ -1385,7 +1407,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.mcRefiningActive = true;
     let consecutiveStable = 0;
     for (const nPaths of tiers) {
-      await new Promise(r => setTimeout(r, 60));
+      await new Promise(r => setTimeout(r, 120));
       if (seq !== this.mcRefineSeq || !this.inputData) {
         this.mcRefiningActive = false;
         return;
@@ -1404,15 +1426,13 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         const roughness = computeRoughness(curBands);
         this.result = nextRes;
         this.pathComparison = nextRes.pathComparison;
-        this.buildCombinedAnnualRows();
-        this.renderBurndownChart();
         prevBands = curBands;
-        // Stop only once curve is both smooth AND converged (or safety ceiling reached)
-        if (meanDelta < 0.009 && roughness < 0.032) {
-          consecutiveStable++;
-          if (consecutiveStable >= 1 && nPaths >= 200) break;
-        } else {
-          consecutiveStable = 0;
+        const converged = meanDelta < 0.015 && roughness < 0.04;
+        const isLast = nPaths === tiers[tiers.length - 1];
+        if (converged || isLast) {
+          this.buildCombinedAnnualRows();
+          this.renderBurndownChart();
+          break;
         }
       } catch {
         break;

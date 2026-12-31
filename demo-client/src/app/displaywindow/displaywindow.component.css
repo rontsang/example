@@ -61,7 +61,7 @@ button.selected {
 }
 
 .component-container {
-  margin-top: 12px;
+  margin-top: 0;
   width: 100%;
   flex: 1;
   min-height: 0;

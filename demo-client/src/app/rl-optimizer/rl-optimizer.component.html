@@ -91,8 +91,8 @@
             <span>Tail: <strong style="display:inline-block; width:36px; text-align:right; color:#ebcb8b; font-family:'Roboto Mono', monospace; font-variant-numeric:tabular-nums;">{{ activeTailOption.label }}</strong></span>
             <input type="range" min="0" [max]="tailWorstOptions.length - 1" step="1" [ngModel]="tailWorstIdx" (ngModelChange)="onTailWorstChange($event)" style="width:76px; flex-shrink:0; accent-color:#ebcb8b; cursor:pointer;">
           </label>
-          <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:82px; overflow:hidden;">
-            &#9679; {{ mcRefiningCount }} paths
+          <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
+            &#9679; Computing case {{ mcRefiningCount }}
           </span>
           <div style="margin-left:auto; display:inline-flex; align-items:center; gap:5px; flex-shrink:0; white-space:nowrap;">
             <button class="mini-tab" [class.active]="dollarMode === 'real'" (click)="toggleDollarMode()">
@@ -120,36 +120,38 @@
             </div>
             <span class="bell-med-pill">Median <strong>{{ hoveredYearReadout.median }}</strong></span>
           </div>
-          <svg class="bell-curve-svg" viewBox="0 0 640 86" preserveAspectRatio="xMidYMid meet" aria-label="Outcome probability bell curve">
+          <svg class="bell-curve-svg" viewBox="0 0 640 58" preserveAspectRatio="xMidYMid meet" aria-label="Outcome probability bell curve">
             <defs>
-              <linearGradient id="nrBellFill" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%"   stop-color="#9f1239" stop-opacity="0.72" />
-                <stop offset="18%"  stop-color="#312e81" stop-opacity="0.74" />
-                <stop offset="33%"  stop-color="#2563eb" stop-opacity="0.76" />
-                <stop offset="46%"  stop-color="#06b6d4" stop-opacity="0.82" />
-                <stop offset="60%"  stop-color="#f59e0b" stop-opacity="0.90" />
-                <stop offset="76%"  stop-color="#06b6d4" stop-opacity="0.80" />
-                <stop offset="100%" stop-color="#2563eb" stop-opacity="0.65" />
+              <linearGradient id="nrBellFill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="640" y2="0">
+                <stop [attr.offset]="bellGradTailLeftPct"  stop-color="#9f1239" stop-opacity="0.72" />
+                <stop [attr.offset]="bellGradLeftBluePct"  stop-color="#2563eb" stop-opacity="0.78" />
+                <stop [attr.offset]="bellGradPeakPct"      stop-color="#f59e0b" stop-opacity="0.92" />
+                <stop [attr.offset]="bellGradRightBluePct" stop-color="#06b6d4" stop-opacity="0.78" />
+                <stop [attr.offset]="bellGradTailRightPct" stop-color="#1d4ed8" stop-opacity="0.60" />
               </linearGradient>
-              <linearGradient id="nrBellStroke" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%"   stop-color="#fb7185" />
-                <stop offset="32%"  stop-color="#60a5fa" />
-                <stop offset="60%"  stop-color="#fef08a" />
-                <stop offset="78%"  stop-color="#22d3ee" />
-                <stop offset="100%" stop-color="#60a5fa" />
+              <linearGradient id="nrBellStroke" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="640" y2="0">
+                <stop [attr.offset]="bellGradTailLeftPct"  stop-color="#fb7185" />
+                <stop [attr.offset]="bellGradLeftBluePct"  stop-color="#38bdf8" />
+                <stop [attr.offset]="bellGradPeakPct"      stop-color="#fde047" />
+                <stop [attr.offset]="bellGradRightBluePct" stop-color="#60a5fa" />
+                <stop [attr.offset]="bellGradTailRightPct" stop-color="#93c5fd" />
               </linearGradient>
             </defs>
             <line x1="14" y1="54" x2="626" y2="54" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
             <path [attr.d]="bellCurveFillPath" fill="url(#nrBellFill)" />
             <path [attr.d]="bellCurveStrokePath" fill="none" stroke="url(#nrBellStroke)" stroke-width="1.8" stroke-linecap="round" />
             <g *ngFor="let m of bellCurveMarkers">
-              <line [attr.x1]="m.dotX" [attr.y1]="m.dotY" [attr.x2]="m.dotX" y2="54" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.85)' : 'rgba(255,255,255,0.20)'" [attr.stroke-width]="m.key === 'median' ? 1.4 : 1" [attr.stroke-dasharray]="m.key === 'median' ? '3 2' : 'none'" />
-              <line *ngIf="m.dotX !== m.labelX" [attr.x1]="m.dotX" y1="54" [attr.x2]="m.labelX" y2="59" stroke="rgba(255,255,255,0.14)" stroke-width="0.75" />
-              <circle [attr.cx]="m.dotX" [attr.cy]="m.dotY" [attr.r]="m.key === 'median' ? 3.6 : 2.4" [attr.fill]="m.color" stroke="#0f172a" stroke-width="1" />
-              <text [attr.x]="m.labelX" y="70" text-anchor="middle" class="bell-val" [attr.fill]="m.color">{{ hoveredYearReadout[m.key] }}</text>
-              <text [attr.x]="m.labelX" y="82" text-anchor="middle" class="bell-pct">{{ m.pct }}</text>
+              <line [attr.x1]="m.dotX" [attr.y1]="m.dotY" [attr.x2]="m.dotX" y2="54" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.85)' : 'rgba(255,255,255,0.22)'" [attr.stroke-width]="m.key === 'median' ? 1.4 : 1" [attr.stroke-dasharray]="m.key === 'median' ? '3 2' : 'none'" />
+              <circle [attr.cx]="m.dotX" [attr.cy]="m.dotY" [attr.r]="m.key === 'median' ? 3.8 : 2.6" [attr.fill]="m.color" stroke="#1f2430" stroke-width="1" />
             </g>
           </svg>
+          <div class="bell-legend-row">
+            <div class="bell-legend-item" *ngFor="let m of bellCurveMarkers">
+              <span class="bell-legend-dot" [style.background]="m.color"></span>
+              <span class="bell-legend-val" [style.color]="m.color">{{ hoveredYearReadout[m.key] }}</span>
+              <span class="bell-legend-pct">{{ m.pct }}</span>
+            </div>
+          </div>
         </div>
       </div>
       <!-- Optimized Allocation and Withdrawal Plan -->
