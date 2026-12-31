@@ -174,36 +174,39 @@
           <div class="asb-header">
             <span class="asb-age-year">AGE {{ hoveredAnnualReadout.age }} &nbsp; {{ hoveredAnnualCalendar }}</span>
           </div>
-          <div class="asb-cards-grid">
+          <div class="asb-cards-grid asb-equation-grid">
             <div class="asb-card">
-              <span class="asb-kicker">Withdraw &middot; TFSA</span>
+              <span class="asb-kicker">TFSA</span>
               <strong class="asb-val" style="color:#60a5fa;">{{ hoveredAnnualReadout.tfsa }}</strong>
             </div>
+            <span class="asb-op">+</span>
             <div class="asb-card">
-              <span class="asb-kicker">Withdraw &middot; RRSP</span>
+              <span class="asb-kicker">RRSP</span>
               <strong class="asb-val" style="color:#a78bfa;">{{ hoveredAnnualReadout.rrsp }}</strong>
             </div>
+            <span class="asb-op">+</span>
             <div class="asb-card">
-              <span class="asb-kicker">Withdraw &middot; Non-Reg</span>
+              <span class="asb-kicker">Non-Reg</span>
               <strong class="asb-val" style="color:#34d399;">{{ hoveredAnnualReadout.marg }}</strong>
             </div>
+            <span class="asb-op">&minus;</span>
             <div class="asb-card">
               <span class="asb-kicker">Taxes</span>
               <strong class="asb-val" style="color:#f87171;">{{ hoveredAnnualReadout.taxes }}</strong>
             </div>
+            <span class="asb-op asb-op-eq">=</span>
+            <div class="asb-card asb-card-total">
+              <span class="asb-kicker">Total After Tax</span>
+              <strong class="asb-val" style="color:#eceff4;">{{ hoveredAnnualReadout.afterTax }}</strong>
+            </div>
           </div>
           <div class="asb-holdings" *ngIf="hoveredYearReadout?.holdingsBar?.length">
             <span class="asb-holdings-label">Holdings</span>
-            <div class="holdings-bar-track holdings-bar-clean">
-              <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'"></div>
-            </div>
-            <div class="holdings-legend-row">
-              <span class="hl-item" *ngFor="let seg of hoveredYearReadout!.holdingsBar">
-                <span class="hl-dot" [style.background]="seg.color"></span>
-                <span class="hl-name">{{ seg.label }}</span>
-                <strong class="hl-pct">{{ seg.pct }}%</strong>
-                <span class="hl-ticker" *ngIf="seg.ticker">{{ seg.ticker }}</span>
-              </span>
+            <div class="holdings-bar-track holdings-bar-labeled">
+              <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '%' + (seg.ticker ? ' (' + seg.ticker + ')' : '')">
+                <span class="hbs-txt" *ngIf="seg.pct >= 14">{{ seg.label }} {{ seg.pct }}% {{ seg.ticker }}</span>
+                <span class="hbs-txt" *ngIf="seg.pct >= 7 && seg.pct < 14">{{ seg.label }} {{ seg.pct }}%</span>
+              </div>
             </div>
           </div>
         </div>
