@@ -43,16 +43,6 @@
           <div class="ov-title">{{ fmtShort(liveLegacyVal !== null ? liveLegacyVal : fmtDollars(legacyResult.bestPlan.p50CombinedLegacy, legacyResult.horizonYears)) }}</div>
         </div>
       </div>
-      <!-- Unified Closed-Loop Hybrid Strategy Strip -->
-      <div class="unified-strategy-bar" *ngIf="unifiedResult?.winner as uw" style="padding: 9px 14px;">
-        <div class="usb-left" style="width:100%; align-items:center;">
-          <span class="usb-kicker">UNIFIED STRATEGY ({{ unifiedResult?.testedCount }} TESTED)</span>
-          <span class="usb-title">{{ uw.genome.label }}</span>
-          <span class="usb-badge" style="margin-left:auto;" [class.green]="plottedFloorPasses" [style.color]="!plottedFloorPasses ? '#f87171' : null" *ngIf="protectPrincipalP10">
-            {{ plottedFloorPasses ? '? Floor Held' : '? Floor Breached (' + plottedFloorRatioPct + '%)' }}
-          </span>
-        </div>
-      </div>
       <!-- Hero Burndown Density Chart -->
       <div class="chart-box hero-chart-box">
         <div class="safety-slider-bar" *ngIf="burndownViewMode === 'density'">
