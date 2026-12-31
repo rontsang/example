@@ -304,6 +304,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     solveOutward('pctX', estPctW, 22, 618);
     this.bellCurveMarkers = rawMarkers;
   }
+  get hoveredAnnualCalendar(): number {
+    const baseYear = new Date().getFullYear();
+    const age = this.hoveredAnnualReadout?.age ?? this.currentAge;
+    return baseYear + Math.max(0, Math.round(age - (Number(this.currentAge) || 35)));
+  }
+
   get hoveredYearCalendar(): number {
     const baseYear = new Date().getFullYear();
     const age = this.hoveredYearReadout?.age ?? this.currentAge;
@@ -3013,7 +3019,65 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             grid: { color: 'rgba(255, 255, 255, 0.06)' }
           }
         }
-      }
+      },
+      plugins: [{
+        id: 'annualMilestoneMarkers',
+        afterDatasetsDraw: (chart: any) => {
+          const xScale = chart.scales?.x;
+          const area = chart.chartArea;
+          if (!xScale || !area || !ages.length) return;
+          const markers: { age: number; label: string }[] = [];
+          if (this.enableCanadianBenefits) {
+            const cppAge = Number(this.cppOasResult?.best?.cppStartAge ?? this.cppStartAge ?? 65);
+            const oasAge = Number(this.cppOasResult?.best?.oasStartAge ?? this.oasStartAge ?? 65);
+            if (cppAge === oasAge) markers.push({ age: cppAge, label: 'CPP + OAS' });
+            else {
+              markers.push({ age: cppAge, label: 'CPP' });
+              markers.push({ age: oasAge, label: 'OAS' });
+            }
+          }
+          markers.push({ age: 71, label: 'RRIF Min' });
+          const rawEvs: any[] = Array.isArray(this.inputData?.lifeEvents) ? this.inputData.lifeEvents : [];
+          for (const ev of rawEvs) {
+            if (ev && ev.enabled !== false && Number(ev.startAge) > 0 && Number(ev.annualAmount ?? ev.amount) !== 0) {
+              markers.push({ age: Number(ev.startAge), label: String(ev.label || ev.name || 'Event').trim().slice(0, 18) });
+            }
+          }
+          markers.sort((a, b) => a.age - b.age);
+          const c = chart.ctx;
+          c.save();
+          c.font = '600 9.5px "Roboto Mono", monospace';
+          const placed: { x: number; y: number; tw: number }[] = [];
+          for (const mk of markers) {
+            const idx = ages.indexOf(mk.age);
+            if (idx < 0) continue;
+            const x = xScale.getPixelForValue(idx);
+            if (x < area.left + 2 || x > area.right - 2) continue;
+            const tw = c.measureText(mk.label).width;
+            let py = area.top + 8;
+            for (const prev of placed) {
+              if (Math.abs(x - prev.x) < (tw + prev.tw) / 2 + 10 && Math.abs(py - prev.y) < 13) {
+                py = prev.y + 13;
+              }
+            }
+            placed.push({ x, y: py, tw });
+            c.beginPath();
+            c.strokeStyle = 'rgba(236, 239, 244, 0.45)';
+            c.lineWidth = 1.1;
+            c.setLineDash([4, 3]);
+            c.moveTo(x, py + 8);
+            c.lineTo(x, area.bottom);
+            c.stroke();
+            c.setLineDash([]);
+            const px = Math.max(area.left + tw / 2 + 2, Math.min(area.right - tw / 2 - 2, x));
+            c.fillStyle = '#eceff4';
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            c.fillText(mk.label, px, py);
+          }
+          c.restore();
+        }
+      }]
     });
   }
 

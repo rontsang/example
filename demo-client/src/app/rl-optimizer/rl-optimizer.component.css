@@ -1605,7 +1605,7 @@
 
 .overview-grid.compact-kpis {
   display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
   gap: 7px !important;
   width: 100%;
 }
@@ -1718,4 +1718,74 @@
 .overview-grid.compact-kpis .ov-title {
   text-align: center !important;
   width: 100%;
+}
+
+
+.alloc-summary-block {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.asb-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.asb-age-year {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #eceff4;
+}
+.asb-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.asb-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  min-width: 0;
+}
+.asb-kicker {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8f9bb0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asb-val {
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.asb-holdings {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.asb-holdings-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8f9bb0;
 }
