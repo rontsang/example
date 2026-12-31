@@ -789,6 +789,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     return Math.round(diff);
   }
 
+  get taxesSavedRandomTooltip(): string {
+    if (!this.result?.randomStats || !this.result?.rlStats) return 'Estimated lifetime taxes saved vs average random withdrawal strategy';
+    const d = this.dollarMode === 'real' ? Math.pow(1.025, Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6)) : 1;
+    const dEnd = this.dollarMode === 'real' ? Math.pow(1.025, Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35))) : 1;
+    const rTax = (Number(this.result.rlStats.avgLifetimeTaxes) || 0) / d;
+    const rndTax = (Number(this.result.randomStats.avgLifetimeTaxes) || 0) / d;
+    const rEnd = Number((this.result.rlStats as any).avgEndBalance || 0) / dEnd;
+    const rndEnd = Number((this.result.randomStats as any).avgEndBalance || 0) / dEnd;
+    return `RL tax ${this.fmtShort(Math.round(rTax))} vs Random tax ${this.fmtShort(Math.round(rndTax))} | Avg ending balance: RL ${this.fmtShort(Math.round(rEnd))} vs Random ${this.fmtShort(Math.round(rndEnd))}`;
+  }
+
   get taxesSavedVsStatic(): number | null {
     if (!this.result?.deterministicStats || !this.result?.rlStats) return null;
     const detTax = Number(this.result.deterministicStats.avgLifetimeTaxes) || 0;
@@ -2386,15 +2397,26 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const activeTailLine = p50Line.map((m, i) => computeTailVal(m, q10[i] ?? m, q025[i] ?? q10[i] ?? m));
       const minActiveTail = Math.min(...activeTailLine.filter(v => Number.isFinite(v) && v > 0));
       const floorForScale = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
+      // Include the full outer halo of the heatmap (up to max(selTail.z, 2.45) sigma below median) so the cloud is never clipped at the bottom
+      const haloZ = Math.max(selTail.z, 2.45);
+      const outerHaloBottom = Math.min(
+        ...p50Line.map((m, i) => {
+          const safeM = Math.max(1, Number(m) || 0);
+          const safe025 = Math.max(1, Number(q025[i] ?? q10[i] ?? m) || 0);
+          const sigLog = Math.max(0, Math.log(safeM / safe025) / 1.96);
+          return safeM * Math.exp(-sigLog * haloZ);
+        }).filter(v => Number.isFinite(v) && v > 0)
+      );
       const usefulLows: number[] = [];
       if (Number.isFinite(minActiveTail) && minActiveTail > 0) usefulLows.push(minActiveTail);
+      if (Number.isFinite(outerHaloBottom) && outerHaloBottom > 0) usefulLows.push(outerHaloBottom);
       if (floorForScale > 0) usefulLows.push(floorForScale);
       const lowestUseful = usefulLows.length ? Math.min(...usefulLows) : 0;
       const dynamicLogMin = lowestUseful > 0
-        ? Math.max(50_000, Math.floor((lowestUseful * 0.85) / 50_000) * 50_000)
+        ? Math.max(50_000, Math.floor((lowestUseful * 0.88) / 50_000) * 50_000)
         : 100_000;
       const dynamicLinMin = lowestUseful >= 250_000
-        ? Math.max(0, Math.floor((lowestUseful * 0.82) / 100_000) * 100_000)
+        ? Math.max(0, Math.floor((lowestUseful * 0.85) / 100_000) * 100_000)
         : 0;
       const clampBand = (arr: number[]) =>
         effectiveScale === 'logarithmic' ? arr.map(v => Math.max(dynamicLogMin, v)) : arr;
