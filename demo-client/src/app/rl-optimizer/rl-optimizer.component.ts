@@ -425,7 +425,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v2';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v3';
 
   private computeEvalCacheKey(): string {
     try {

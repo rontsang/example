@@ -557,7 +557,9 @@ export function calculatePostTaxAmount(
 export function getPreTaxWithdrawals(
   state: AccountState,
   targetPercentages: number[],
-  useRealBrackets: boolean
+  useRealBrackets: boolean,
+  cumInflationFactor: number = 1.0,
+  alreadyAppliedDividends: number = 0
 ): number[] {
   let income = state.income;
   let totalWithdrawal = state.postTaxAmountNeededPerYear;
@@ -599,15 +601,18 @@ export function getPreTaxWithdrawals(
 
   let dividends = 0.0;
   if (accountMarg !== null) {
-    dividends = accountMarg.totalValue * state.dividendYield;
+    dividends = accountMarg.getTotalValue() * state.dividendYield;
   }
   let grossedUpDividends = dividends * 1.38;
+  // Only credit dividends that have NOT already been subtracted from postTaxTarget
+  const remainingCashDiv = Math.max(0, dividends - alreadyAppliedDividends);
 
-  let postTaxTarget = totalWithdrawal;
+  let postTaxTarget = Math.max(0, totalWithdrawal);
+  const initNeed = Math.max(0, postTaxTarget - income - remainingCashDiv);
 
-  let preTaxGuessRrsp = (postTaxTarget - income - dividends) * targetRrspPct;
-  let preTaxGuessMarg = (postTaxTarget - income - dividends) * targetMargPct;
-  let preTaxGuessTfsa = (postTaxTarget - income - dividends) * targetTfsaPct;
+  let preTaxGuessRrsp = initNeed * targetRrspPct;
+  let preTaxGuessMarg = initNeed * targetMargPct;
+  let preTaxGuessTfsa = initNeed * targetTfsaPct;
 
   let tolerance = 50.0;
   let differenceTotal = Infinity;
@@ -624,7 +629,7 @@ export function getPreTaxWithdrawals(
       let taxableMargin = preTaxGuessMarg * ratioCg2P * ratioCg;
       let preTaxTotal = income + taxableRrsp + taxableMargin + grossedUpDividends;
 
-      let postTaxTotal = calculatePostTaxAmount(preTaxTotal, useRealBrackets, state.province, grossedUpDividends);
+      let postTaxTotal = calculatePostTaxAmount(preTaxTotal, useRealBrackets, state.province, grossedUpDividends, cumInflationFactor);
 
       let effectiveRate = 0.0;
       if (preTaxTotal !== 0) {
@@ -640,7 +645,7 @@ export function getPreTaxWithdrawals(
 
       let effectiveMarg = effectiveMarginP + effectiveMarginCgNontaxable + effectiveMarginCgTaxable;
 
-      let effectiveDividends = dividends - grossedUpDividends * effectiveRate;
+      let effectiveDividends = remainingCashDiv - grossedUpDividends * effectiveRate;
 
       let effectiveTfsa = 0.0;
       if (targetTfsaPct !== 0) {
@@ -649,21 +654,22 @@ export function getPreTaxWithdrawals(
 
       differenceTotal = postTaxTarget - effectiveIncome - effectiveRrsp - effectiveMarg - effectiveTfsa - effectiveDividends;
 
-      let newGuessTotal = preTaxGuessRrsp + preTaxGuessMarg + preTaxGuessTfsa + differenceTotal;
+      let newGuessTotal = Math.max(0, preTaxGuessRrsp + preTaxGuessMarg + preTaxGuessTfsa + differenceTotal);
       preTaxGuessRrsp = newGuessTotal * targetRrspPct;
       preTaxGuessMarg = newGuessTotal * targetMargPct;
       preTaxGuessTfsa = newGuessTotal * targetTfsaPct;
+      if (newGuessTotal === 0 && differenceTotal <= 0) break;
     }
   } else {
     let preTaxTotal = income + grossedUpDividends;
-    let postTaxTotal = calculatePostTaxAmount(preTaxTotal, useRealBrackets, state.province, grossedUpDividends);
+    let postTaxTotal = calculatePostTaxAmount(preTaxTotal, useRealBrackets, state.province, grossedUpDividends, cumInflationFactor);
     let effectiveRate = 0.0;
     if (preTaxTotal !== 0) {
       effectiveRate = 1.0 - postTaxTotal / preTaxTotal;
     }
     let effectiveIncome = income * (1.0 - effectiveRate);
-    let effectiveDividends = dividends - grossedUpDividends * effectiveRate;
-    preTaxGuessTfsa = totalWithdrawal - effectiveIncome - effectiveDividends;
+    let effectiveDividends = remainingCashDiv - grossedUpDividends * effectiveRate;
+    preTaxGuessTfsa = Math.max(0, postTaxTarget - effectiveIncome - effectiveDividends);
   }
 
   let result: number[] = [];

@@ -984,12 +984,13 @@ export class RlOptimizerService {
         fallbackWorkIncome = btw.annualIncome * cumInf;
       }
     }
-    const baseIncome = state.income + fallbackWorkIncome;
-    state.income = baseIncome + govBenefitsTotal;
+    let preForcedRrif = 0; if (benefits && benefits.enableRrifMinimums && age >= 71 && rrsp.principalAmount > 0.01) { const mandatoryMin = getMandatoryRrifMinimum(age, startOfYearRrsp); preForcedRrif = Math.min(rrsp.principalAmount, mandatoryMin); rrsp.principalAmount -= preForcedRrif; } const origIncome = state.income;
+    const baseIncome = origIncome + fallbackWorkIncome;
+    state.income = baseIncome + govBenefitsTotal + preForcedRrif;
     state.postTaxAmountNeededPerYear = effectiveSpend;
     const effPct = this.normalizeActionForState(percentages, state);
-    const preTax = getPreTaxWithdrawals(state, effPct, true);
-    state.income = baseIncome;
+    const preTax = getPreTaxWithdrawals(state, effPct, true, cumInf, nonRegDivUsedForSpend);
+    state.income = origIncome;
     state.postTaxAmountNeededPerYear = baseSpend;
 
     const wTfsaTarget = Math.max(0, preTax[0] || 0);
@@ -1051,8 +1052,8 @@ export class RlOptimizerService {
     }
 
     // CRA Mandatory RRIF Minimum Withdrawal (Age 71+)
-    let rrifMinimumForced = 0;
-    if (benefits && benefits.enableRrifMinimums && age >= 71 && rrsp.principalAmount > 0.01) {
+    let rrifMinimumForced = preForcedRrif; actualRrsp += preForcedRrif;
+    if (false) {
       const mandatoryMin = getMandatoryRrifMinimum(age, startOfYearRrsp);
       if (actualRrsp < mandatoryMin) {
         const forcedExtra = Math.min(rrsp.principalAmount, mandatoryMin - actualRrsp);
@@ -1646,6 +1647,7 @@ export class RlOptimizerService {
     const rlAllSeries: number[][] = [];
     const mpcAllSeries: number[][] = [];
     const detAllSeries: number[][] = [];
+    const randAllSeries: number[][] = [];
     const rlTfsaSeries: number[][] = []; const rlRrspSeries: number[][] = []; const rlMargSeries: number[][] = [];
     const mpcTfsaSeries: number[][] = []; const mpcRrspSeries: number[][] = []; const mpcMargSeries: number[][] = [];
     const detTfsaSeries: number[][] = []; const detRrspSeries: number[][] = []; const detMargSeries: number[][] = [];
@@ -1878,6 +1880,8 @@ export class RlOptimizerService {
         const cashWedgeRef = initCashWedge(state);
         let lifespan = 0;
         let taxes = 0;
+        const series = new Array<number>(config.maxYears + 1).fill(0);
+        series[0] = Math.round(initTotal);
 
         for (let year = 0; year < config.maxYears; year++) {
           const mask = this.getValidActionMask(state);
@@ -1902,10 +1906,16 @@ export class RlOptimizerService {
           });
           lifespan += stepRes.survivedFraction;
           taxes += stepRes.taxesPaid;
+          const endBal =
+            state.accounts[0].getTotalValue() +
+            state.accounts[1].getTotalValue() +
+            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
+          series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
           if (stepRes.depleted) break;
         }
         randLifespans.push(lifespan);
         randTaxes.push(taxes);
+        randAllSeries.push(series);
       }
 
       if ((r + 1) % 25 === 0 || r === config.evalRuns - 1) {
@@ -1938,7 +1948,7 @@ export class RlOptimizerService {
       ),
       avgEndBalance: meanEnd(detAllSeries)
     };
-    const randomStats = this.computeStats('Random Baseline', randLifespans, randTaxes, config.targetYears);
+    const randomStats = { ...this.computeStats('Random Baseline', randLifespans, randTaxes, config.targetYears), avgEndBalance: meanEnd(randAllSeries) };
 
     let tiesOrWinsVsDet = 0;
     let tiesOrWinsVsMpc = 0;

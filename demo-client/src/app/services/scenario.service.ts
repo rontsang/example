@@ -35,7 +35,7 @@ const SCENARIO_KEYS = [
   'northrunway_show_heatmap_v1',
   'northrunway_show_lines_v1',
   'northrunway_chart_visual_mode_v1',
-  'northrunway_eval_cache_v2',
+  'northrunway_eval_cache_v3',
   'nestegg_rl_settings_v1'
 ];
 
