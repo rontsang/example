@@ -131,17 +131,14 @@
         <div class="spo-group">
           <label class="spo-toggle" title="Deviates from your base % in bad and good market years">
             <span class="spo-title">Dynamic %</span>
-            <span class="spo-badge active" *ngIf="spendDynamicPct">{{ spendDynamicLowPct }}%?{{ spendDynamicHighPct }}%</span>
+            <span class="spo-badge active" *ngIf="spendDynamicPct">{{ spendDynamicLowPct }}%&ndash;{{ spendDynamicHighPct }}%</span>
             <input type="checkbox" class="spo-switch-input" [(ngModel)]="spendDynamicPct" [ngModelOptions]="{standalone: true}" (change)="onSpendDynamicPctChange()">
             <span class="spo-switch"><span class="spo-switch-thumb"></span></span>
           </label>
-          <div class="spo-slider-wrap" *ngIf="spendDynamicPct">
-            <div class="spo-slider-head">
-              <span>Gentle</span>
-              <strong>&plusmn;{{ spendDynamicAggro }}%</strong>
-              <span>Aggressive</span>
-            </div>
-            <input type="range" class="sss-range" min="5" max="50" step="5" [(ngModel)]="spendDynamicAggro" [ngModelOptions]="{standalone: true}" (input)="onSpendDynamicAggroChange()">
+          <div class="spo-slider-inline" *ngIf="spendDynamicPct">
+            <span class="spo-end-lbl">Gentle</span>
+            <input type="range" class="sss-range" min="5" max="50" step="5" [(ngModel)]="spendDynamicAggro" [ngModelOptions]="{standalone: true}" (input)="onSpendDynamicAggroChange()" [title]="'±' + spendDynamicAggro + '%'">
+            <span class="spo-end-lbl">Aggro</span>
           </div>
         </div>
       </div>

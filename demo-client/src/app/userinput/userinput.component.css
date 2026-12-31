@@ -1433,3 +1433,28 @@ form label.safety-checkbox-label {
 .spo-badge {
   margin-left: 6px !important;
 }
+
+
+.spo-toggle {
+  flex-wrap: nowrap !important;
+  white-space: nowrap;
+}
+.spo-title {
+  white-space: nowrap;
+}
+.spo-slider-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.spo-end-lbl {
+  font-size: 10.5px;
+  color: #8f8c85;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.spo-slider-inline .sss-range {
+  flex: 1 1 auto;
+  min-width: 0;
+}
