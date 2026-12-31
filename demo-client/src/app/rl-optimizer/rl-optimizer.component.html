@@ -44,32 +44,15 @@
         </div>
       </div>
       <!-- Unified Closed-Loop Hybrid Strategy Strip -->
-      <div class="unified-strategy-bar" *ngIf="unifiedResult?.winner as uw">
-        <div class="usb-left">
+      <div class="unified-strategy-bar" *ngIf="unifiedResult?.winner as uw" style="padding: 9px 14px;">
+        <div class="usb-left" style="width:100%; align-items:center;">
           <span class="usb-kicker">UNIFIED STRATEGY ({{ unifiedResult?.testedCount }} TESTED)</span>
           <span class="usb-title">{{ uw.genome.label }}</span>
-          <div style="margin-left:auto; display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-            <span style="font-size:10px; color:#9a9790; font-weight:600; text-transform:uppercase;">Spend Rule:</span>
-            <button type="button" class="mini-tab" [class.active]="spendingRuleOverride === 'auto'" (click)="setSpendingRuleOverride('auto')">Auto</button>
-            <button type="button" class="mini-tab" [class.active]="spendingRuleOverride === 'guyton_klinger'" (click)="setSpendingRuleOverride('guyton_klinger')">Guyton-Klinger</button>
-            <button type="button" class="mini-tab" [class.active]="spendingRuleOverride === 'crash_trim_10'" (click)="setSpendingRuleOverride('crash_trim_10')">Crash -10%</button>
-            <button type="button" class="mini-tab" [class.active]="spendingRuleOverride === 'rigid'" (click)="setSpendingRuleOverride('rigid')">Rigid</button>
-          </div>
-          <div class="usb-badges">
-            <span class="usb-badge" *ngFor="let b of uw.summaryBadges">{{ b }}</span>
-            <span class="usb-badge green" *ngIf="uw.avgTlhTaxSaved > 500">TLH Saved: ${{ uw.avgTlhTaxSaved | number:'1.0-0' }}</span>
-            <span class="usb-badge green" *ngIf="uw.avgFwtSaved > 500">FWT Saved: ${{ uw.avgFwtSaved | number:'1.0-0' }}</span>
-            <span class="usb-badge green" *ngIf="uw.avgDtcSaved > 500" title="Lifetime CRA Federal + Provincial Eligible Dividend Tax Credit applied on Non-Reg Canadian dividends">DTC Saved: ${{ uw.avgDtcSaved | number:'1.0-0' }}</span>
-            <span class="usb-badge blue" *ngIf="uw.avgShareholderYieldFundedPct > 5" title="Share of net retirement withdrawals funded purely from crash-stable Dividends + event-adjusted Buybacks before selling core principal">Div+Buyback Funded: {{ uw.avgShareholderYieldFundedPct | number:'1.0-0' }}%</span>
-            <span class="usb-badge blue" *ngIf="uw.avgRrspMeltedToTfsa > 5000">Melted: ${{ uw.avgRrspMeltedToTfsa | number:'1.0-0' }}</span>
-            <span class="usb-badge blue" *ngIf="jointRlRec" title="Live Joint PPO policy (pretrained ONNX/TS weights): jointly selects dynamic equity/bond mix and withdrawal order based on your floor cushion.">Joint RL: {{ jointRlRec.equityPct }}/{{ jointRlRec.bondPct }} &middot; {{ jointRlRec.withdrawalOrder }}</span>
-            <span class="usb-badge" [class.green]="plottedFloorPasses" [style.color]="!plottedFloorPasses ? '#f87171' : null" *ngIf="protectPrincipalP10">
-              {{ plottedFloorPasses ? '✓ Floor Held (All Ages)' : '⚠ Floor Breached (' + plottedFloorRatioPct + '% of floor)' }}
-            </span>
-          </div>
+          <span class="usb-badge" style="margin-left:auto;" [class.green]="plottedFloorPasses" [style.color]="!plottedFloorPasses ? '#f87171' : null" *ngIf="protectPrincipalP10">
+            {{ plottedFloorPasses ? '? Floor Held' : '? Floor Breached (' + plottedFloorRatioPct + '%)' }}
+          </span>
         </div>
       </div>
-
       <!-- Hero Burndown Density Chart -->
       <div class="chart-box hero-chart-box">
         <div class="safety-slider-bar" *ngIf="burndownViewMode === 'density'">

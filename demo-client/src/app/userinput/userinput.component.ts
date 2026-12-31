@@ -84,6 +84,7 @@ export class UserInputComponent implements OnInit, OnDestroy {
   spendPctOfNetWorth: number = 4.0;
   spendMinAmount: number = 50000;
   spendMaxAmount: number = 250000;
+  spendingRuleOverride: 'auto' | 'guyton_klinger' | 'crash_trim_10' | 'rigid' = 'auto';
   incomeNotes: string = '';
   showIncomeNotes: boolean = false;
   private isOptimizerView = true;
@@ -118,6 +119,12 @@ export class UserInputComponent implements OnInit, OnDestroy {
       localStorage.setItem('northrunway_spend_mode_v1', mode);
       localStorage.setItem('northrunway_spend_pct_v1', String(this.spendPctOfNetWorth));
     } catch {}
+    this.emitCombinedInputData();
+  }
+
+  setSpendingRule(rule: 'auto' | 'guyton_klinger' | 'crash_trim_10' | 'rigid'): void {
+    this.spendingRuleOverride = rule;
+    try { localStorage.setItem('northrunway_spending_rule_v1', rule); } catch {}
     this.emitCombinedInputData();
   }
 
@@ -193,6 +200,7 @@ export class UserInputComponent implements OnInit, OnDestroy {
       spendPctOfNetWorth: this.spendPctOfNetWorth,
       spendMinAmount: this.spendMinAmount,
       spendMaxAmount: this.spendMaxAmount,
+      spendingRuleOverride: this.spendingRuleOverride,
       extraSafetyRules: this.extraSafetyRules.map(r => ({
         amount: Number(r.amount) || 0,
         worstPct: Number(r.worstPct) || 10

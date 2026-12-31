@@ -202,9 +202,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const spreadRatio = Math.max(0, Math.min(1, Math.log(hi975 / lo025) / logSpan));
     const amp = +(47 - 16 * spreadRatio).toFixed(2);
 
-    // Clip left tail to the active TAIL slider z-score so curve visually matches the selected tail
-    const curveLeftX = Math.max(minX, Math.round(peakX - selTail.z * sigPxL));
-    const curveRightX = Math.min(maxX, Math.round(peakX + 2.35 * sigPxR));
+    // Always taper smoothly down to the baseline (never hard-clip with a vertical cliff!)
+    const leftTailZ = Math.max(selTail.z + 1.0, 3.25);
+    const curveLeftX = Math.max(minX, Math.round(peakX - leftTailZ * sigPxL));
+    const curveRightX = Math.min(maxX, Math.round(peakX + 3.05 * sigPxR));
 
     const yAtX = (x: number) => {
       const dx = x - peakX;
@@ -218,7 +219,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.bellGradPeakPct = pctOfX(peakX);
     this.bellGradLeftBluePct = pctOfX(peakX - 1.25 * sigPxL);
     this.bellGradRightBluePct = pctOfX(peakX + 1.25 * sigPxR);
-    this.bellGradTailLeftPct = pctOfX(curveLeftX);
+    this.bellGradTailLeftPct = pctOfX(Math.max(curveLeftX, peakX - selTail.z * sigPxL));
     this.bellGradTailRightPct = pctOfX(curveRightX);
 
     const pts: string[] = [];
@@ -463,6 +464,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         }
         if (input.charityRatioPct !== undefined && input.charityRatioPct !== null) {
           this.charityRatioPct = Math.max(0, Math.min(100, Number(input.charityRatioPct)));
+        }
+        if (input.spendingRuleOverride && (input.spendingRuleOverride === 'auto' || input.spendingRuleOverride === 'guyton_klinger' || input.spendingRuleOverride === 'crash_trim_10' || input.spendingRuleOverride === 'rigid')) {
+          this.spendingRuleOverride = input.spendingRuleOverride;
         }
         if (typeof input.protectPrincipalP10 === 'boolean') {
           this.protectPrincipalP10 = input.protectPrincipalP10;
