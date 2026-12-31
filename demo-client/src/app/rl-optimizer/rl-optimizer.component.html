@@ -194,10 +194,16 @@
           </div>
           <div class="asb-holdings" *ngIf="hoveredYearReadout?.holdingsBar?.length">
             <span class="asb-holdings-label">Holdings</span>
-            <div class="holdings-bar-track">
-              <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.flexGrow]="seg.pct" [style.flexBasis]="'0%'" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'">
-                <span *ngIf="seg.pct >= 12">{{ seg.label }} {{ seg.pct }}% {{ seg.ticker }}</span><span *ngIf="seg.pct < 12">{{ seg.label }} {{ seg.pct }}%</span>
-              </div>
+            <div class="holdings-bar-track holdings-bar-clean">
+              <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '% (' + seg.ticker + ')'"></div>
+            </div>
+            <div class="holdings-legend-row">
+              <span class="hl-item" *ngFor="let seg of hoveredYearReadout!.holdingsBar">
+                <span class="hl-dot" [style.background]="seg.color"></span>
+                <span class="hl-name">{{ seg.label }}</span>
+                <strong class="hl-pct">{{ seg.pct }}%</strong>
+                <span class="hl-ticker" *ngIf="seg.ticker">{{ seg.ticker }}</span>
+              </span>
             </div>
           </div>
         </div>
