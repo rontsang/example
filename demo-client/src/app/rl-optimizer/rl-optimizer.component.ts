@@ -300,6 +300,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     solveOutward('pctX', estPctW, 22, 618);
     this.bellCurveMarkers = rawMarkers;
   }
+  get hoveredYearCalendar(): number {
+    const baseYear = new Date().getFullYear();
+    const age = this.hoveredYearReadout?.age ?? this.currentAge;
+    return baseYear + Math.max(0, Math.round(age - (Number(this.currentAge) || 35)));
+  }
+
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: { age: number; tfsa: string; rrsp: string; marg: string; taxes: string; total: string } | null = null;
   private lastAnnualSeries: { ages: number[]; tfsa: number[]; rrsp: number[]; marg: number[]; taxes: number[] } | null = null;

@@ -60,14 +60,10 @@
             <span>Max Age: <strong style="display:inline-block; width:24px; text-align:right; color:#eceff4; font-family:'Roboto Mono', monospace; font-variant-numeric:tabular-nums;">{{ effectiveXAxisMaxAge }}</strong></span>
             <input type="range" [min]="currentAge + 2" [max]="lifeExpectancy" step="1" [ngModel]="effectiveXAxisMaxAge" (ngModelChange)="onXAxisMaxAgeChange($event)" style="width:94px; flex-shrink:0; cursor:pointer;">
           </label>
-          <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#b4b1a9; margin-left:6px; flex-shrink:0; white-space:nowrap;" title="Show worst N% tail cases on heatmap & lowest-drawdown line">
-            <span>Tail: <strong style="display:inline-block; width:36px; text-align:right; color:#ebcb8b; font-family:'Roboto Mono', monospace; font-variant-numeric:tabular-nums;">{{ activeTailOption.label }}</strong></span>
-            <input type="range" min="0" [max]="tailWorstOptions.length - 1" step="1" [ngModel]="tailWorstIdx" (ngModelChange)="onTailWorstChange($event)" style="width:76px; flex-shrink:0; accent-color:#ebcb8b; cursor:pointer;">
-          </label>
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
             &#9679; Computing case {{ mcRefiningCount }}
           </span>
-          <div class="chart-settings-wrap">
+          <div class="chart-settings-wrap" (mouseenter)="chartSettingsOpen = true" (mouseleave)="chartSettingsOpen = false">
             <button type="button" class="chart-settings-btn" [class.active]="chartSettingsOpen" (click)="toggleChartSettings()" title="Chart display settings" aria-label="Chart display settings">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
@@ -79,14 +75,22 @@
                 <span>Log Scale</span>
                 <span class="csm-check">{{ densityYScale !== 'linear' ? 'ON' : 'OFF' }}</span>
               </button>
-              <button type="button" class="csm-item" [class.active]="chartVisualMode === 'heatmap'" (click)="toggleChartVisualMode()">
+              <button type="button" class="csm-item" [class.active]="showHeatmap" (click)="toggleHeatmap()">
                 <span>Heatmap</span>
-                <span class="csm-check">{{ chartVisualMode === 'heatmap' ? 'ON' : 'OFF' }}</span>
+                <span class="csm-check">{{ showHeatmap ? 'ON' : 'OFF' }}</span>
               </button>
-              <button type="button" class="csm-item" [class.active]="showSpaghettiPaths" (click)="toggleSpaghetti()">
-                <span>Show Paths</span>
-                <span class="csm-check">{{ showSpaghettiPaths ? 'ON' : 'OFF' }}</span>
+              <button type="button" class="csm-item" [class.active]="showLines" (click)="toggleLines()">
+                <span>Lines</span>
+                <span class="csm-check">{{ showLines ? 'ON' : 'OFF' }}</span>
               </button>
+              <div class="csm-divider"></div>
+              <div class="csm-slider-row" title="Show worst N% tail cases on heatmap & bell curve">
+                <div class="csm-slider-head">
+                  <span>Tail</span>
+                  <strong style="color:#ebcb8b; font-family:'Roboto Mono', monospace; font-variant-numeric:tabular-nums;">{{ activeTailOption.label }}</strong>
+                </div>
+                <input type="range" min="0" [max]="tailWorstOptions.length - 1" step="1" [ngModel]="tailWorstIdx" (ngModelChange)="onTailWorstChange($event)" style="width:100%; accent-color:#ebcb8b; cursor:pointer;">
+              </div>
             </div>
           </div>
         </div>
@@ -94,12 +98,8 @@
           <canvas id="RlBurndownChart"></canvas>
         </div>
         <div class="chart-readout-strip" *ngIf="hoveredYearReadout">
-          <div class="bell-header">
-            <div class="bell-header-left">
-              <span class="readout-age">Age {{ hoveredYearReadout.age }}</span>
-              <span class="bell-subtitle">Outcome Distribution</span>
-            </div>
-            <span class="bell-med-pill">Median <strong>{{ hoveredYearReadout.median }}</strong></span>
+          <div class="bell-header bell-header-centered">
+            <span class="bell-year-age">{{ hoveredYearCalendar }} &nbsp; AGE {{ hoveredYearReadout.age }}</span>
           </div>
           <svg class="bell-curve-svg" viewBox="0 0 640 90" preserveAspectRatio="xMidYMid meet" aria-label="Outcome probability bell curve">
             <defs>
