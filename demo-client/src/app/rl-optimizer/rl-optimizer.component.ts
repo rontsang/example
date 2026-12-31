@@ -2917,12 +2917,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                   }
                 }
                 yLowLabel = Math.max(area.top + 7, Math.min(area.bottom - 7, yLowLabel));
-                c.font = '600 11px "Helvetica Neue", Helvetica, Arial, sans-serif';
-                c.textAlign = 'left';
+                c.font = '600 10.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
+                c.textAlign = 'right';
                 c.fillStyle = '#fbbf24';
                 const tailTxt = Number.isInteger(selTail.pct) ? `${selTail.pct}%` : `${selTail.pct.toFixed(1)}%`;
-                const ddLabel = `${lowTxt} (Max DD - Bottom ${tailTxt} case)`;
-                c.fillText(ddLabel, area.left + 6, Math.max(area.top + 10, yLowLabel - 8));
+                c.fillText(`${lowTxt} (Max DD -`, area.left - 8, yLowLabel - 6);
+                c.fillText(`Bottom ${tailTxt} case)`, area.left - 8, yLowLabel + 6);
                 c.restore();
               }
             }

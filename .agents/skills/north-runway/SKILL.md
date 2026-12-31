@@ -63,3 +63,6 @@ To prevent drift between GitHub and Notion on any machine:
 ### Design Note: Left-Only Scrolling (Desktop)
 - **Right Pane Is Never Scrollable (`min-width: 1025px`):** The outer viewport (`html`, `body`, `app-root`) and the right-hand output pane (`.output-wrapper`, `app-displaywindow`, tab cards) must **never** scroll or display a vertical scrollbar on desktop. Always size right-side chart cards to fit inside `calc(100vh - 50px)`.
 - **Left Sidebar Only:** Only `.input-col-pane` scrolls independently (with hidden scrollbar styling) so the user can browse all input cards while keeping the charts pinned in view.
+
+### Design Note: Chart Reference Labels (Always Left of Y-Axis)
+- **Strict Left-of-Axis Placement:** All horizontal reference-line labels (Goals, Safety Floor, Max DD / Bottom n% case) **must** be rendered strictly to the **left** of the Y-axis (`area.left - 8`, `textAlign: 'right'`), **never** inside the plot area. Use two compact stacked lines when a label is long so it stays readable without clipping.
