@@ -34,7 +34,7 @@
     </div>
     <div class="row row-income-spend">
       <div class="col">
-        <label for="provinceSelect">Province <span class="info-icon" data-tooltip="Select your province of residence to apply correct provincial tax brackets.">i</span></label>
+        <label for="provinceSelect">Province</label>
         <select id="provinceSelect" formControlName="province">
           <option *ngFor="let province of provinces" [value]="province">{{ province }}</option>
         </select>
