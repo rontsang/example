@@ -108,6 +108,8 @@ app-root {
 :root[data-theme] .ssb-title {
   color: var(--nr-accent) !important;
 }
+:root[data-theme] .segmented-control { padding: 3px !important; }
+:root[data-theme] .segmented-control .segment-btn { border-radius: max(2px, calc(var(--nr-input-radius) - 3px)) !important; }
 :root[data-theme] .segment-btn.active,
 :root[data-theme] .mini-tab.active,
 :root[data-theme] .smt-btn.active {
