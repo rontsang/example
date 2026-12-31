@@ -782,6 +782,28 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     return Math.max(1, Math.min(80, Math.round(Number(this.targetEndYear) - this.currentCalendarYear) || 10));
   }
 
+  get medianSpentPerYear(): number | null {
+    const traj =
+      this.densityFocusModel === 'mpc'
+        ? this.pathComparison?.mpcTrajectory
+        : this.densityFocusModel === 'deterministic'
+          ? this.pathComparison?.detTrajectory
+          : this.pathComparison?.rlTrajectory;
+    const steps = traj?.steps?.slice(1);
+    if (!steps?.length) return null;
+    const isReal = this.dollarMode === 'real';
+    const vals = steps
+      .map(s => {
+        const raw = Number(s.spendingTarget) || 0;
+        return isReal && s.year > 0 ? toRealDollars(raw, s.year, 0.025) : raw;
+      })
+      .filter(v => Number.isFinite(v) && v >= 0)
+      .sort((a, b) => a - b);
+    if (!vals.length) return null;
+    const mid = Math.floor(vals.length / 2);
+    return Math.round(vals.length % 2 === 1 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2);
+  }
+
   get taxesSavedVsRandom(): number | null {
     if (!this.result?.randomStats || !this.result?.rlStats) return null;
     const randTax = Number(this.result.randomStats.avgLifetimeTaxes) || 0;

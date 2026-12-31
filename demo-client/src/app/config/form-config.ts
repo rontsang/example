@@ -25,6 +25,8 @@ export const FORM_CONFIG = {
     backToWorkCrashPct: 20,
     backToWorkIncome: 40000,
     backToWorkUntilRecovery: true,
+    backToWorkEndMode: 'recover',
+    backToWorkRecoverPct: 100,
     maritalStatus: 'single',
     safetyMode: 'standard',
     enableSpendingSmile: false,

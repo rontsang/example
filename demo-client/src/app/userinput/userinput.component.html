@@ -460,16 +460,32 @@
         <input type="checkbox" formControlName="enableBackToWork" class="safety-checkbox">
         <span>Back-to-work fallback <span class="info-icon tooltip-left" data-tooltip="During the first N years of retirement, if a crash drops your real portfolio below your safety floor (or 85% of starting balance), automatically adds fallback work income until recovered.">i</span></span>
       </label>
-      <div class="safety-rule-row" *ngIf="userForm.value.enableBackToWork" style="margin-top:2px; flex-wrap:nowrap; gap:6px; align-items:center;">
-        <span class="safety-text">Drop</span>
-        <div class="safety-pct-wrap" style="width:58px; flex:0 0 58px;">
-          <input type="number" min="5" max="80" step="1" formControlName="backToWorkCrashPct" class="safety-input safety-pct-input">
-          <span class="safety-pct-suffix">%</span>
+      <ng-container *ngIf="userForm.value.enableBackToWork">
+        <div class="safety-rule-row" style="margin-top:2px; flex-wrap:nowrap; gap:5px; align-items:center;">
+          <span class="safety-text">First</span>
+          <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:46px; flex:0 0 46px; text-align:center;">
+          <span class="safety-text">yrs, drop</span>
+          <div class="safety-pct-wrap" style="width:56px; flex:0 0 56px;">
+            <input type="number" min="5" max="80" step="1" formControlName="backToWorkCrashPct" class="safety-input safety-pct-input">
+            <span class="safety-pct-suffix">%</span>
+          </div>
         </div>
-        <span class="safety-text">earn</span>
-        <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="flex:1 1 auto; min-width:86px;">
-      </div>
-      <button type="button" class="income-add-row-btn" (click)="addLifeEvent()">+ Add event</button>
+        <div class="safety-rule-row" style="margin-top:3px; flex-wrap:nowrap; gap:6px; align-items:center;">
+          <span class="safety-text">Earn</span>
+          <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="flex:1 1 auto; min-width:86px;">
+        </div>
+        <div class="safety-rule-row" style="margin-top:3px; flex-wrap:nowrap; gap:5px; align-items:center;">
+          <span class="safety-text">Until</span>
+          <select formControlName="backToWorkEndMode" class="safety-input" style="flex:1 1 auto; min-width:0; padding:0 6px; font-size:12px;">
+            <option value="recover">Recovered (100%)</option>
+            <option value="pct">% of original</option>
+          </select>
+          <div class="safety-pct-wrap" *ngIf="userForm.value.backToWorkEndMode === 'pct'" style="width:60px; flex:0 0 60px;">
+            <input type="number" min="50" max="200" step="5" formControlName="backToWorkRecoverPct" class="safety-input safety-pct-input">
+            <span class="safety-pct-suffix">%</span>
+          </div>
+        </div>
+      </ng-container>
     </div>
     </div>
   </div>

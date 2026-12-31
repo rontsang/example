@@ -69,6 +69,8 @@ export class UserInputComponent implements OnInit, OnDestroy {
     backToWorkCrashPct: new FormControl(FORM_CONFIG.defaults.backToWorkCrashPct),
     backToWorkIncome: new FormControl(FORM_CONFIG.defaults.backToWorkIncome),
     backToWorkUntilRecovery: new FormControl(FORM_CONFIG.defaults.backToWorkUntilRecovery),
+    backToWorkEndMode: new FormControl(FORM_CONFIG.defaults.backToWorkEndMode),
+    backToWorkRecoverPct: new FormControl(FORM_CONFIG.defaults.backToWorkRecoverPct),
     maritalStatus: new FormControl(FORM_CONFIG.defaults.maritalStatus),
     safetyMode: new FormControl(FORM_CONFIG.defaults.safetyMode),
     enableSpendingSmile: new FormControl(FORM_CONFIG.defaults.enableSpendingSmile),
@@ -200,6 +202,10 @@ export class UserInputComponent implements OnInit, OnDestroy {
     const r = Number(String(this.userForm.get('rrspAmount')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
     const m = Number(String(this.userForm.get('margAmountPrincipal')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
     return Math.max(0, t + r + m);
+  }
+
+  get spendingHeaderTotal(): number {
+    return Math.max(0, Number(String(this.userForm.get('amountPerYear')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0);
   }
 
   setSpendMode(mode: 'amount' | 'pct'): void {
@@ -517,6 +523,14 @@ export class UserInputComponent implements OnInit, OnDestroy {
       if (savedDyn === '1' || savedDyn === '0') this.spendDynamicPct = savedDyn === '1';
       const savedPct = Number(localStorage.getItem('northrunway_spend_pct_v1'));
       if (savedPct > 0 && savedPct <= 25) this.spendPctOfNetWorth = savedPct;
+      const savedMinRaw = localStorage.getItem('northrunway_spend_min_v1');
+      if (savedMinRaw !== null && Number.isFinite(Number(savedMinRaw)) && Number(savedMinRaw) >= 0) {
+        this.spendMinAmount = Math.round(Number(savedMinRaw));
+      }
+      const savedMaxRaw = localStorage.getItem('northrunway_spend_max_v1');
+      if (savedMaxRaw !== null && Number.isFinite(Number(savedMaxRaw)) && Number(savedMaxRaw) >= 0) {
+        this.spendMaxAmount = Math.round(Number(savedMaxRaw));
+      }
     } catch {}
     try {
       const savedCollapsed = localStorage.getItem('northrunway_collapsed_cards_v1');
