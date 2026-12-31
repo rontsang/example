@@ -61,8 +61,8 @@
       <div class="chart-box hero-chart-box output-tab-card" [style.display]="outputTab === 'networth' ? 'flex' : 'none'">
         <div class="card-inline-tabs" role="tablist" aria-label="Output view">
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
-          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
         </div>
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
@@ -152,8 +152,8 @@
       <div class="chart-box output-tab-card burndown-tab-card" [style.display]="outputTab === 'burndown' ? 'flex' : 'none'">
         <div class="card-inline-tabs" role="tablist" aria-label="Output view">
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
-          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
         </div>
         <div class="canvas-holder" style="flex:1 1 0; min-height:280px; position:relative;">
           <canvas id="RlAccountBurndownChart"></canvas>
@@ -164,8 +164,8 @@
       <div class="chart-box alloc-tab-card output-tab-card" [style.display]="outputTab === 'allocation' ? 'flex' : 'none'">
         <div class="card-inline-tabs" role="tablist" aria-label="Output view">
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
-          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
         </div>
         <div class="canvas-holder alloc-canvas-holder">
           <canvas id="RlAnnualUseChart"></canvas>
@@ -176,22 +176,22 @@
           </div>
           <div class="asb-cards-grid asb-equation-grid">
             <div class="asb-card">
-              <span class="asb-kicker">TFSA</span>
+              <span class="asb-kicker" title="Annual withdrawal from TFSA">Draw &middot; TFSA</span>
               <strong class="asb-val" style="color:#60a5fa;">{{ hoveredAnnualReadout.tfsa }}</strong>
             </div>
             <span class="asb-op">+</span>
             <div class="asb-card">
-              <span class="asb-kicker">RRSP</span>
+              <span class="asb-kicker" title="Annual withdrawal from RRSP/RRIF">Draw &middot; RRSP</span>
               <strong class="asb-val" style="color:#a78bfa;">{{ hoveredAnnualReadout.rrsp }}</strong>
             </div>
             <span class="asb-op">+</span>
             <div class="asb-card">
-              <span class="asb-kicker">Non-Reg</span>
+              <span class="asb-kicker" title="Annual withdrawal from Non-Registered">Draw &middot; Non-Reg</span>
               <strong class="asb-val" style="color:#34d399;">{{ hoveredAnnualReadout.marg }}</strong>
             </div>
             <span class="asb-op">&minus;</span>
             <div class="asb-card">
-              <span class="asb-kicker">Taxes</span>
+              <span class="asb-kicker" title="Total taxes on income, dividends, and withdrawals">Taxes</span>
               <strong class="asb-val" style="color:#f87171;">{{ hoveredAnnualReadout.taxes }}</strong>
             </div>
             <span class="asb-op asb-op-eq">=</span>
