@@ -320,13 +320,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
   hoveredAnnualReadout: {
     age: number;
-    incomeDiv: string;
+    income: string;
+    div: string;
     tfsa: string;
     rrsp: string;
     marg: string;
     taxes: string;
     total: string;
     afterTax: string;
+    afterTaxNote?: string;
     taxBreakdown: {
       incomeBase: string;
       govBenefits: string;
@@ -343,7 +345,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   } | null = null;
   private lastAnnualSeries: {
     ages: number[];
-    incomeDiv: number[];
+    income: number[];
+    div: number[];
     tfsa: number[];
     rrsp: number[];
     marg: number[];
@@ -1105,7 +1108,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
     const startT = performance.now();
     const isLog = this.densityYScale === 'logarithmic';
-    const clampArr = (arr: number[]) => (isLog ? arr.map(v => Math.max(500_000, v)) : arr);
+    const clampArr = (arr: number[]) => (isLog ? arr.map(v => Math.max(50_000, v)) : arr);
     const lerpArr = (a: number[], b: number[], t: number) => {
       const res = new Array<number>(n);
       for (let i = 0; i < n; i++) res[i] = Math.round(a[i] + (b[i] - a[i]) * t);
@@ -2267,6 +2270,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   private renderBurndownChart(): void {
     if (!this.pathComparison) return;
+    const prevDisplayedBands = this.currentDisplayedBands
+      ? {
+          p50: this.currentDisplayedBands.p50.slice(),
+          q90: this.currentDisplayedBands.q90.slice(),
+          q10: this.currentDisplayedBands.q10.slice(),
+          q975: this.currentDisplayedBands.q975.slice(),
+          q025: this.currentDisplayedBands.q025.slice()
+        }
+      : null;
     const ctx = document.getElementById('RlBurndownChart') as HTMLCanvasElement;
     if (!ctx) return;
 
@@ -2999,6 +3011,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           }
         }]
       });
+      if (prevDisplayedBands && prevDisplayedBands.p50.length === p50Line.length) {
+        const changed = p50Line.some((v, i) => Math.abs(v - (prevDisplayedBands.p50[i] ?? v)) > 500)
+          || q025.some((v, i) => Math.abs(v - (prevDisplayedBands.q025[i] ?? v)) > 500);
+        if (changed) {
+          this.currentDisplayedBands = prevDisplayedBands;
+          this.morphBurndownBands({ p50: [...p50Line], q90: [...q90], q10: [...q10], q975: [...q975], q025: [...q025] }, 460);
+        }
+      }
       return;
     }
 
@@ -3258,9 +3278,21 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (n >= 1_000) return `$${Math.round(n / 1_000)}k`;
       return `$${Math.round(n)}`;
     };
-    const incDivVal = s.incomeDiv[i] || 0;
-    const total = incDivVal + (s.tfsa[i] || 0) + (s.rrsp[i] || 0) + (s.marg[i] || 0);
-    const afterTaxNum = total - (s.taxes[i] || 0);
+    const incVal = s.income[i] || 0;
+    const divVal = s.div[i] || 0;
+    const rawTfsa = s.tfsa[i] || 0;
+    const rawRrsp = s.rrsp[i] || 0;
+    const rawMarg = s.marg[i] || 0;
+    const total = incVal + divVal + rawTfsa + rawRrsp + rawMarg;
+    const rawAfterTax = total - (s.taxes[i] || 0);
+    // Respect user MAX spending limit in display: show capped spend as Total After Tax and note reinvested surplus
+    const hasMaxCap = this.inputData?.spendMode === 'pct' && this.inputData?.spendLimitsEnabled !== false && Number(this.inputData?.spendMaxAmount) > 0;
+    const maxCapVal = hasMaxCap
+      ? (this.dollarMode === 'real' ? Number(this.inputData.spendMaxAmount) : Number(this.inputData.spendMaxAmount) * Math.pow(1.025, i + 1))
+      : Infinity;
+    const surplus = rawAfterTax > maxCapVal + 1 ? rawAfterTax - maxCapVal : 0;
+    const afterTaxNum = rawAfterTax;
+    const afterTaxNote = surplus > 0 ? `Includes +${fmt(surplus)} above ${fmt(maxCapVal)} max spend (mandatory RRIF / excess income reinvested into Non-Reg)` : '';
     const fmtSigned = (raw: number) => (raw < 0 ? '-' : '') + fmt(Math.abs(raw));
     const bd = s.rawBreakdown[i] || {
       incomeBase: 0, govBenefits: 0, rrspTaxable: 0, taxableCapGains: 0,
@@ -3269,13 +3301,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const effRate = bd.taxableIncome > 0 ? ((bd.totalTax / bd.taxableIncome) * 100).toFixed(1) + '%' : '0.0%';
     this.hoveredAnnualReadout = {
       age: s.ages[i],
-      incomeDiv: fmt(incDivVal),
+      income: fmt(incVal),
+      div: fmt(divVal),
       tfsa: fmt(s.tfsa[i]),
       rrsp: fmt(s.rrsp[i]),
       marg: fmt(s.marg[i]),
       taxes: fmt(s.taxes[i]),
       total: fmt(total),
       afterTax: fmtSigned(afterTaxNum),
+      afterTaxNote,
       taxBreakdown: {
         incomeBase: fmt(bd.incomeBase),
         govBenefits: fmt(bd.govBenefits),
@@ -3310,7 +3344,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const deflate = (val: number, yr: number) => Math.round(this.dollarMode === 'real' && yr > 0 ? toRealDollars(val, yr, 0.025) : val);
     const ages = steps.map(s => this.currentAge + s.year);
     const labels = ages.map(a => `Age ${a}`);
-    const rawIncomeDiv = steps.map(s => deflate((s.incomeBase || 0) + (s.govBenefits || 0) + (s.dividendsCash || 0), s.year));
+    const rawIncome = steps.map(s => deflate((s.incomeBase || 0) + (s.govBenefits || 0), s.year));
+    const rawDiv = steps.map(s => deflate(s.dividendsCash || 0, s.year));
     const rawTfsa = steps.map(s => deflate(s.wTfsa, s.year));
     const rawRrsp = steps.map(s => deflate(s.wRrsp, s.year));
     const rawMarg = steps.map(s => deflate(s.wMarg, s.year));
@@ -3347,13 +3382,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       }
       return out;
     };
-    const incomeDivW = smoothRegime(rawIncomeDiv);
+    const incomeW = smoothRegime(rawIncome);
+    const divW = smoothRegime(rawDiv);
     const tfsaW = smoothRegime(rawTfsa);
     const rrspW = smoothRegime(rawRrsp);
     const margW = smoothRegime(rawMarg);
     const taxPaid = smoothRegime(rawTax);
 
-    this.lastAnnualSeries = { ages, incomeDiv: incomeDivW, tfsa: tfsaW, rrsp: rrspW, marg: margW, taxes: taxPaid, rawBreakdown };
+    this.lastAnnualSeries = { ages, income: incomeW, div: divW, tfsa: tfsaW, rrsp: rrspW, marg: margW, taxes: taxPaid, rawBreakdown };
     this.updateHoveredAnnualReadout(0);
 
     this.annualUseChart = new Chart(ctx, {
@@ -3390,7 +3426,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: false,
+        animation: { duration: 360, easing: 'easeOutQuart' },
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { position: 'top', labels: { color: '#e8e6e3', boxWidth: 12, padding: 8, font: { size: 11 } } },
