@@ -81,7 +81,16 @@
     <app-userinput></app-userinput>
   </div>
   <div class="output-wrapper">
-    <div class="col-section-label">Output: ML Unified Strategy</div>
+    <div class="output-strategy-header">
+      <span class="col-section-label" style="margin:0;">Output:</span>
+      <select class="output-strategy-select" [ngModel]="outputStrategy" (ngModelChange)="onOutputStrategyChange($event)" aria-label="Select optimization strategy">
+        <option value="rl">ML Unified Strategy (RL / GPU PPO)</option>
+        <option value="mpc">MPC / Multi-Period Lookahead</option>
+        <option value="deterministic">Deterministic &rarr; Monte Carlo</option>
+        <option value="all">Compare All Models</option>
+        <option value="self">Self / Custom Rule (X%, Waterfall)&hellip;</option>
+      </select>
+    </div>
     <button class="back-to-input-btn" (click)="switchToInputView()">
       &larr; Return to Input
     </button>

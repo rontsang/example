@@ -30,6 +30,8 @@ export class SharedService {
   safetySlider$ = this.safetySliderSource.asObservable();
   private goalLinesSource = new BehaviorSubject<GoalLineItem[]>(this.getInitialGoalLines());
   goalLines$ = this.goalLinesSource.asObservable();
+  private outputStrategySource = new BehaviorSubject<'rl' | 'mpc' | 'deterministic' | 'all' | 'self'>(this.getInitialOutputStrategy());
+  outputStrategy$ = this.outputStrategySource.asObservable();
   hasSurplus$ = this.hasSurplusSource.asObservable();
 
   setHasSurplus(value: boolean) {
@@ -141,6 +143,21 @@ export class SharedService {
       }
     } catch {}
     return DEFAULT_GOAL_LINES.map(g => ({ ...g }));
+  }
+
+  private getInitialOutputStrategy(): 'rl' | 'mpc' | 'deterministic' | 'all' | 'self' {
+    try {
+      const saved = localStorage.getItem('northrunway_output_strategy_v1');
+      if (saved === 'rl' || saved === 'mpc' || saved === 'deterministic' || saved === 'all' || saved === 'self') return saved;
+    } catch {}
+    return 'rl';
+  }
+
+  setOutputStrategy(mode: 'rl' | 'mpc' | 'deterministic' | 'all' | 'self') {
+    try { localStorage.setItem('northrunway_output_strategy_v1', mode); } catch {}
+    if (this.outputStrategySource.value !== mode) {
+      this.outputStrategySource.next(mode);
+    }
   }
 
   setGoalLines(goals: GoalLineItem[]) {

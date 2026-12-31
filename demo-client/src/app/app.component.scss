@@ -745,3 +745,41 @@ app-displaywindow {
   display: none !important;
   width: 0 !important;
 }
+
+
+.output-strategy-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.output-strategy-select {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: #e5e9f0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 24px 3px 8px;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa5b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 11px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.output-strategy-select:hover,
+.output-strategy-select:focus {
+  border-color: #38bdf8;
+  background-color: rgba(255, 255, 255, 0.04);
+}
+.output-strategy-select option {
+  background: #1f2430;
+  color: #eceff4;
+  text-transform: none;
+  font-weight: 500;
+}

@@ -33,6 +33,7 @@ export class AppComponent implements OnInit {
   editingScenarioName = '';
   newScenarioName = '';
   adjustForInflation = true;
+  outputStrategy: 'rl' | 'mpc' | 'deterministic' | 'all' | 'self' = 'rl';
   activeThemeId = 'nord';
   readonly themes: { id: string; name: string; bg: string; card: string; accent: string; light?: boolean }[] = [
     { id: 'default', name: 'Default Charcoal', bg: '#161512', card: '#1e1c18', accent: '#3b82f6' },
@@ -87,6 +88,16 @@ export class AppComponent implements OnInit {
 
   get activeThemeObj() {
     return this.themes.find(x => x.id === this.activeThemeId) || this.themes[0];
+  }
+
+  onOutputStrategyChange(mode: 'rl' | 'mpc' | 'deterministic' | 'all' | 'self'): void {
+    this.outputStrategy = mode;
+    this.sharedService.setOutputStrategy(mode);
+    if (mode === 'self') {
+      this.sharedService.setCurrentView('test');
+    } else if (this.currentView === 'test') {
+      this.sharedService.setCurrentView('rl-optimizer');
+    }
   }
 
   toggleInflationAdjust(): void {
@@ -225,6 +236,9 @@ export class AppComponent implements OnInit {
       }
     });
 
+    this.sharedService.outputStrategy$.subscribe(s => {
+      this.outputStrategy = s;
+    });
     this.sharedService.dollarMode$.subscribe(m => {
       this.adjustForInflation = m === 'real';
     });

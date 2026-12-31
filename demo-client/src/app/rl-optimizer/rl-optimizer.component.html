@@ -36,24 +36,32 @@
           <div class="ov-title">{{ fmtShort(liveLegacyVal !== null ? liveLegacyVal : fmtDollars(legacyResult.bestPlan.p50CombinedLegacy, legacyResult.horizonYears)) }}</div>
         </div>
 
+        <div class="overview-card" title="Extra median end-of-life balance of winning strategy vs unoptimized baseline at the exact same safety level & inputs">
+          <div class="ov-top">
+            <span class="ov-kicker">EXTRA GAINS</span>
+          </div>
+          <div class="ov-title" [style.color]="(extraGainsVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ fmtSignedShort(extraGainsVsStatic) }}</div>
+        </div>
+
         <div class="overview-card" title="Estimated lifetime taxes saved vs average random withdrawal strategy">
           <div class="ov-top">
-            <span class="ov-kicker">TAXES SAVED</span>
+            <span class="ov-kicker">TAXES SAVED (RANDOM)</span>
           </div>
           <div class="ov-title" [style.color]="(taxesSavedVsRandom ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ taxesSavedFormatted }}</div>
         </div>
 
-        <div class="overview-card" title="Annualized portfolio volatility reduced vs 100%-equity baseline (19.0%/yr)">
+        <div class="overview-card" title="Estimated lifetime taxes saved vs naive static heuristic (RRSP-First)">
           <div class="ov-top">
-            <span class="ov-kicker">VOLATILITY REDUCED</span>
+            <span class="ov-kicker">TAXES SAVED (STATIC)</span>
           </div>
-          <div class="ov-title" style="color:#88c0d0;">{{ volatilityReducedPct }}%</div>
+          <div class="ov-title" [style.color]="(taxesSavedVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ fmtSignedShort(taxesSavedVsStatic) }}</div>
         </div>
       </div>
       <!-- Hero Burndown Density Chart -->
       <div class="chart-box hero-chart-box output-tab-card" [style.display]="outputTab === 'networth' ? 'flex' : 'none'">
         <div class="card-inline-tabs" role="tablist" aria-label="Output view">
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
         </div>
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">
@@ -140,10 +148,23 @@
           <canvas id="RlBurndownChart"></canvas>
         </div>
       </div>
+      <!-- Account-by-Account Stacked Burndown Chart -->
+      <div class="chart-box output-tab-card burndown-tab-card" [style.display]="outputTab === 'burndown' ? 'flex' : 'none'">
+        <div class="card-inline-tabs" role="tablist" aria-label="Output view">
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
+        </div>
+        <div class="canvas-holder" style="flex:1 1 0; min-height:280px; position:relative;">
+          <canvas id="RlAccountBurndownChart"></canvas>
+        </div>
+      </div>
+
       <!-- Optimized Allocation and Withdrawal Plan -->
       <div class="chart-box alloc-tab-card output-tab-card" [style.display]="outputTab === 'allocation' ? 'flex' : 'none'">
         <div class="card-inline-tabs" role="tablist" aria-label="Output view">
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
         </div>
         <div class="canvas-holder alloc-canvas-holder">

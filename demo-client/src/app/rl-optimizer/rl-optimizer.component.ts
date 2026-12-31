@@ -133,7 +133,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetySliderActive: boolean = false;
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
-  outputTab: 'networth' | 'allocation' = 'networth';
+  outputTab: 'networth' | 'burndown' | 'allocation' = 'networth';
+  accountBurndownChart: any = null;
   showHeatmap: boolean = true;
   showLines: boolean = true;
   get chartVisualMode(): 'lines' | 'heatmap' { return this.showHeatmap ? 'heatmap' : 'lines'; }
@@ -433,7 +434,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         this.xAxisMaxAge = Math.round(Number(savedZoom));
       }
       const savedOutTab = localStorage.getItem('northrunway_output_tab_v1');
-      if (savedOutTab === 'networth' || savedOutTab === 'allocation') this.outputTab = savedOutTab;
+      if (savedOutTab === 'networth' || savedOutTab === 'burndown' || savedOutTab === 'allocation') this.outputTab = savedOutTab;
       const savedHeat = localStorage.getItem('northrunway_show_heatmap_v1');
       const savedLines = localStorage.getItem('northrunway_show_lines_v1');
       if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
@@ -559,6 +560,15 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.sharedService.outputStrategy$.subscribe(mode => {
+      if (mode !== 'self' && this.densityFocusModel !== mode) {
+        this.densityFocusModel = mode;
+        if (this.result) {
+          this.renderBurndownChart();
+          this.renderAccountBurndownChart();
+        }
+      }
+    });
     this.sharedService.goalLines$.subscribe(list => {
       this.goalLines = list;
       if (this.result) this.renderBurndownChart();
@@ -705,11 +715,48 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     return Math.round(diff);
   }
 
-  get volatilityReducedPct(): number {
-    // Realized annualized volatility reduction vs 100%-equity baseline (19.0%/yr)
-    const baseEqVol = 19.0;
-    const activeVol = this.safetySliderActive ? this.safetyProfile.maxVolPct : (this.safetyProfile?.maxVolPct ?? 12.3);
-    return Math.max(0, Math.min(95, Math.round((1 - activeVol / baseEqVol) * 100)));
+  get taxesSavedVsStatic(): number | null {
+    if (!this.result?.deterministicStats || !this.result?.rlStats) return null;
+    const detTax = Number(this.result.deterministicStats.avgLifetimeTaxes) || 0;
+    const optTax = Number(this.result.rlStats.avgLifetimeTaxes) || 0;
+    const diff = detTax - optTax;
+    if (this.dollarMode === 'real') {
+      const midYrs = Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6);
+      return Math.round(diff / Math.pow(1.025, midYrs));
+    }
+    return Math.round(diff);
+  }
+
+  get extraGainsVsStatic(): number | null {
+    const cloud: any = this.result?.densityCloud;
+    if (!cloud?.detQuantiles?.p50?.length) return null;
+    const eolIdx = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
+    const atEol = (arr: number[] | undefined) => {
+      if (!arr?.length) return 0;
+      return Number(arr[Math.min(eolIdx, arr.length - 1)]) || 0;
+    };
+    const vals = [
+      atEol(cloud.detQuantiles?.p50),
+      atEol(cloud.mpcQuantiles?.p50),
+      atEol(cloud.rlQuantiles?.p50)
+    ].filter(v => v > 0);
+    if (vals.length < 2) return null;
+    // Apples-to-apples: best winning strategy vs weakest unoptimized policy at the SAME safety level & inputs
+    const winnerEnd = Math.max(...vals);
+    const unoptEnd = Math.min(...vals);
+    const rawDiff = Math.max(0, winnerEnd - unoptEnd);
+    if (this.dollarMode === 'real') {
+      return Math.round(toRealDollars(rawDiff, eolIdx, 0.025));
+    }
+    return Math.round(rawDiff);
+  }
+
+  fmtSignedShort(v: number | null): string {
+    if (v === null) return '—';
+    const abs = Math.abs(v);
+    const sign = v > 0 ? '+' : (v < 0 ? '-' : '');
+    const body = abs >= 1_000_000 ? (abs / 1_000_000).toFixed(2) + 'M' : Math.round(abs / 1000) + 'k';
+    return sign + String.fromCharCode(36) + body;
   }
 
   get taxesSavedFormatted(): string {
@@ -1028,6 +1075,44 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.chartSettingsOpen = false;
       this.chartSettingsHoverTimer = null;
     }, 220);
+  }
+
+  renderAccountBurndownChart(): void {
+    const canvas = document.getElementById('RlAccountBurndownChart') as HTMLCanvasElement | null;
+    const steps = (this.densityFocusModel === 'mpc'
+      ? this.pathComparison?.mpcTrajectory?.steps
+      : this.densityFocusModel === 'deterministic'
+        ? this.pathComparison?.detTrajectory?.steps
+        : this.pathComparison?.rlTrajectory?.steps) || this.pathComparison?.rlTrajectory?.steps || [];
+    if (!canvas || !steps.length) return;
+    if (this.accountBurndownChart) { this.accountBurndownChart.destroy(); this.accountBurndownChart = null; }
+    const labels = steps.map((r: any, i: number) => `Age ${Number(r.age ?? (this.currentAge + i))}`);
+    const isReal = this.dollarMode === 'real';
+    const deflate = (v: number, idx: number) => Math.round(isReal && idx > 0 ? toRealDollars(v, idx, 0.025) : v);
+    const tfsa = steps.map((r: any, i: number) => deflate(Number(r.endTfsa ?? 0), i));
+    const rrsp = steps.map((r: any, i: number) => deflate(Number(r.endRrsp ?? 0), i));
+    const marg = steps.map((r: any, i: number) => deflate(Number(r.endMarg ?? 0), i));
+    this.accountBurndownChart = new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          { label: 'TFSA', data: tfsa, borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.45)', fill: true, tension: 0.25, pointRadius: 0, borderWidth: 1.5 },
+          { label: 'RRSP', data: rrsp, borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.45)', fill: true, tension: 0.25, pointRadius: 0, borderWidth: 1.5 },
+          { label: 'Non-Reg', data: marg, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.45)', fill: true, tension: 0.25, pointRadius: 0, borderWidth: 1.5 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'top', labels: { color: '#d8dee9', boxWidth: 12, font: { size: 11.5 } } } },
+        scales: {
+          x: { ticks: { color: '#a3a09a', maxTicksLimit: 10 }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } },
+          y: { stacked: true, beginAtZero: true, ticks: { color: '#a3a09a', callback: (v: any) => { const n = Number(v); return n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$0'; } }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } }
+        }
+      }
+    });
   }
 
   toggleChartSettings(): void {
@@ -1694,7 +1779,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
-  setOutputTab(tab: 'networth' | 'allocation'): void {
+  setOutputTab(tab: 'networth' | 'burndown' | 'allocation'): void {
     this.outputTab = tab;
     try { localStorage.setItem('northrunway_output_tab_v1', tab); } catch {}
     setTimeout(() => {
