@@ -2656,7 +2656,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                     const clampedLow = effectiveScale === 'logarithmic' ? Math.max(dynamicLogMin, lowestDrawdownVal) : lowestDrawdownVal;
                     refsPx.push(sc.getPixelForValue(clampedLow));
                   }
-                  return refsPx.some(ry => Number.isFinite(ry) && Math.abs(ry - yTick) < 15) ? 'transparent' : '#a3a09a';
+                  return refsPx.some(ry => Number.isFinite(ry) && Math.abs(ry - yTick) < 22) ? 'transparent' : '#a3a09a';
                 },
                 autoSkip: true, maxTicksLimit: 10,
                 callback: (val: any) => {
@@ -2665,9 +2665,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                   if (showFloorLine && floorAmt > 0) refVals.push(floorAmt);
                   if (Number.isFinite(lowestDrawdownVal) && lowestDrawdownVal > 0) refVals.push(lowestDrawdownVal);
                   if (refVals.some(rv => Math.abs(n - rv) <= rv * 0.03)) return '';
-                  if (effectiveScale === 'logarithmic' && dynamicLogMin <= 50_000) {
-                    const cleanTicks = [500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
-                    if (!cleanTicks.some(t => Math.abs(n - t) <= t * 0.02)) return '';
+                  if (effectiveScale === 'logarithmic') {
+                    if (n <= 0) return '';
+                    const mag = Math.pow(10, Math.floor(Math.log10(n)));
+                    const mant = n / mag;
+                    if (![1, 2, 3, 5].some(k => Math.abs(mant - k) <= k * 0.02)) return '';
                   }
                   if (n >= 1_000_000) return '$' + (n / 1_000_000).toFixed(0) + 'M';
                   if (n >= 1_000) return '$' + Math.round(n / 1_000) + 'k';
@@ -2989,11 +2991,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 let yLowLabel = yLowDraw;
                 for (const r of refs) {
                   const ry = yScale.getPixelForValue(r.val);
-                  if (Number.isFinite(ry) && Math.abs(ry - yLowLabel) < 13) {
-                    yLowLabel = yLowLabel <= ry ? ry - 13 : ry + 13;
+                  if (Number.isFinite(ry) && Math.abs(ry - yLowLabel) < 24) {
+                    yLowLabel = yLowLabel <= ry ? ry - 24 : ry + 24;
                   }
                 }
-                yLowLabel = Math.max(area.top + 7, Math.min(area.bottom - 7, yLowLabel));
+                yLowLabel = Math.max(area.top + 14, Math.min(area.bottom - 14, yLowLabel));
                 c.font = '600 10.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
                 c.textAlign = 'right';
                 c.fillStyle = '#fbbf24';
@@ -3003,8 +3005,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 c.restore();
               }
             }
-            // Always show $0 anchor at bottom of Y-axis when in Log Scale (log cannot plot 0 natively)
-            if (effectiveScale === 'logarithmic') {
+            // Show $0 anchor at bottom of Y-axis in Log Scale only when axis is not zoomed above $50k
+            if (effectiveScale === 'logarithmic' && dynamicLogMin <= 50_000) {
               const yZero = area.bottom;
               const nearBottom = refs.some(r => Math.abs(yScale.getPixelForValue(r.val) - yZero) < 14);
               if (!nearBottom) {
