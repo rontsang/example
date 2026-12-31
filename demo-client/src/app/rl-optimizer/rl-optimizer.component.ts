@@ -3030,7 +3030,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           return baseHold;
         })(),
         draw: simYr.drawOrderNote,
-        holdingsBar: buildHoldingsBar(simYr.tfsaEtf, simYr.rrspEtf, simYr.margEtf, wedgeDisp)
+        holdingsBar: buildHoldingsBar(simYr.tfsaEtf, simYr.rrspEtf, simYr.margEtf, simYr.cashWedgeTarget)
       };
       return;
     }
