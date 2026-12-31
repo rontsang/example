@@ -2,7 +2,7 @@
   <div class="header-content">
     <div class="logo-nav">
       <span class="site-name" style="cursor: pointer;" (click)="openOptimizerHome()">NorthRunway</span>
-      <div class="scenario-picker-wrap" (click)="$event.stopPropagation()">
+      <div class="scenario-picker-wrap" (click)="$event.stopPropagation()" (mouseenter)="openScenarioMenuOnHover()" (mouseleave)="scheduleCloseScenarioMenu()">
         <button type="button" class="scenario-trigger-btn" [class.open]="scenarioMenuOpen" (click)="toggleScenarioMenu($event)" title="Switch, create, rename, or duplicate simulation setups">
           <span class="scn-active-name">{{ activeScenarioName }}</span>
           <span class="scn-chevron">&#9662;</span>

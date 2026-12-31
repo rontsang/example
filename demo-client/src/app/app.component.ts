@@ -26,6 +26,7 @@ export class AppComponent implements OnInit {
   themeMenuOpen = false;
   settingsMenuOpen = false;
   scenarioMenuOpen = false;
+  private scenarioHoverTimer: any = null;
   scenarios: ScenarioRecord[] = [];
   activeScenarioId = '';
   editingScenarioId: string | null = null;
@@ -101,6 +102,21 @@ export class AppComponent implements OnInit {
   refreshScenarios(): void {
     this.scenarios = this.scenarioService.getScenarios();
     this.activeScenarioId = this.scenarioService.getActiveId();
+  }
+
+  openScenarioMenuOnHover(): void {
+    if (this.scenarioHoverTimer) { clearTimeout(this.scenarioHoverTimer); this.scenarioHoverTimer = null; }
+    this.scenarioMenuOpen = true;
+    this.settingsMenuOpen = false;
+  }
+
+  scheduleCloseScenarioMenu(): void {
+    if (this.editingScenarioId) return;
+    if (this.scenarioHoverTimer) clearTimeout(this.scenarioHoverTimer);
+    this.scenarioHoverTimer = setTimeout(() => {
+      if (!this.editingScenarioId) this.scenarioMenuOpen = false;
+      this.scenarioHoverTimer = null;
+    }, 180);
   }
 
   toggleScenarioMenu(event?: Event): void {
