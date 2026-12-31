@@ -427,7 +427,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v4';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v5';
 
   private computeEvalCacheKey(): string {
     try {
@@ -789,6 +789,34 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       return Math.round(diff / Math.pow(1.025, midYrs));
     }
     return Math.round(diff);
+  }
+
+  get rlVsRandomComparison(): { label: string; rl: string; rand: string; delta: string; positive: boolean; emphasize?: boolean }[] | null {
+    const rl = this.result?.rlStats;
+    const rnd = this.result?.randomStats;
+    if (!rl || !rnd || typeof rl.avgNetLegacy !== 'number' || typeof rnd.avgNetLegacy !== 'number') return null;
+    const horizon = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
+    const dLife = this.dollarMode === 'real' ? Math.pow(1.025, horizon * 0.6) : 1;
+    const dEnd = this.dollarMode === 'real' ? Math.pow(1.025, horizon) : 1;
+    const rlLifeAt = (rl.avgLifetimeAfterTax || 0) / dLife;
+    const rndLifeAt = (rnd.avgLifetimeAfterTax || 0) / dLife;
+    const rlLeg = (rl.avgNetLegacy || 0) / dEnd;
+    const rndLeg = (rnd.avgNetLegacy || 0) / dEnd;
+    const rlTax = (rl.avgLifetimeTaxes || 0) / dLife;
+    const rndTax = (rnd.avgLifetimeTaxes || 0) / dLife;
+    const rlDTax = (rl.avgDeathTax || 0) / dEnd;
+    const rndDTax = (rnd.avgDeathTax || 0) / dEnd;
+    const rlTotal = rlLifeAt + rlLeg;
+    const rndTotal = rndLifeAt + rndLeg;
+    const fmt = (v: number) => this.fmtShort(Math.round(v));
+    const fmtD = (v: number) => this.fmtSignedShort(Math.round(v));
+    return [
+      { label: 'After-Tax Taken Out (Lifetime)', rl: fmt(rlLifeAt), rand: fmt(rndLifeAt), delta: fmtD(rlLifeAt - rndLifeAt), positive: rlLifeAt >= rndLifeAt - 500 },
+      { label: 'Legacy at Age ' + this.lifeExpectancy + ' (After Death Tax)', rl: fmt(rlLeg), rand: fmt(rndLeg), delta: fmtD(rlLeg - rndLeg), positive: rlLeg >= rndLeg - 500 },
+      { label: 'Lifetime Taxes Paid', rl: fmt(rlTax), rand: fmt(rndTax), delta: fmtD(rlTax - rndTax), positive: rlTax <= rndTax + 500 },
+      { label: 'Death Tax Paid (CRA Terminal)', rl: fmt(rlDTax), rand: fmt(rndDTax), delta: fmtD(rlDTax - rndDTax), positive: rlDTax <= rndDTax + 500 },
+      { label: 'Total After-Tax Value (Out + Legacy)', rl: fmt(rlTotal), rand: fmt(rndTotal), delta: fmtD(rlTotal - rndTotal), positive: rlTotal >= rndTotal - 500, emphasize: true }
+    ];
   }
 
   get taxesSavedRandomTooltip(): string {
@@ -1834,7 +1862,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
     const preCacheKey = this.computeEvalCacheKey();
     const cached = this.loadCachedEval(preCacheKey);
-    if (cached && cached.result?.densityCloud && cached.result?.pathComparison?.rlTrajectory?.steps?.[1]?.taxableIncome !== undefined && cached.result?.densityCloud?.rlAccountQuantiles?.tfsa?.p50?.length) {
+    if (cached && cached.result?.densityCloud && cached.result?.pathComparison?.rlTrajectory?.steps?.[1]?.taxableIncome !== undefined && typeof cached.result?.randomStats?.avgNetLegacy === 'number' && cached.result?.densityCloud?.rlAccountQuantiles?.tfsa?.p50?.length) {
       this.tfsaEtf = cached.tfsaEtf || this.tfsaEtf;
       this.rrspEtf = cached.rrspEtf || this.rrspEtf;
       this.margEtf = cached.margEtf || this.margEtf;

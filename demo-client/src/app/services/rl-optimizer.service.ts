@@ -53,6 +53,7 @@ export interface RlConfig {
   enableBuybackYield?: boolean;
   enableTailRiskShield?: boolean;
   rrspMeltdownCeilingReal?: number;
+  rrspMeltdownMode?: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt';
   floorLockAmount?: number;
   spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number };
   backToWorkConfig?: { enabled: boolean; years: number; annualIncome: number; triggerBalance: number; startAge: number; untilRecovery?: boolean };
@@ -102,6 +103,9 @@ export interface PolicyStats {
   successRate: number;
   avgLifetimeTaxes: number;
   avgEndBalance?: number;
+  avgLifetimeAfterTax?: number;
+  avgNetLegacy?: number;
+  avgDeathTax?: number;
   lifespans: number[];
 }
 
@@ -425,6 +429,7 @@ export interface StepYearContext {
   yearIndex?: number;
   cashWedgeRef?: { balance: number };
   rrspMeltdownCeilingReal?: number;
+  rrspMeltdownMode?: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt';
 }
 
 @Injectable({
@@ -990,7 +995,25 @@ export class RlOptimizerService {
     const baseIncome = origIncome + fallbackWorkIncome;
     state.income = baseIncome + govBenefitsTotal + preForcedRrif;
     state.postTaxAmountNeededPerYear = effectiveSpend;
-    const effPct = this.normalizeActionForState(percentages, state);
+    let actionPct = percentages;
+    const meltMode = yearContext?.rrspMeltdownMode || (yearContext?.rrspMeltdownCeilingReal ? 'full_melt' : 'none');
+    const meltCeil = yearContext?.rrspMeltdownCeilingReal || 0;
+    if (meltMode === 'spend_rrsp_first' && meltCeil > 0 && age < 71 && rrsp.principalAmount > 500 && effectiveSpend > 100) {
+      const curBaseTaxable = baseIncome + govBenefitsTotal + margDividends * 1.38;
+      const roomNom = Math.max(0, meltCeil * cumInf - curBaseTaxable);
+      if (roomNom > 2000) {
+        // Prioritize RRSP for spending while inside the low-to-mid tax bracket (avoids Non-Reg dividend drag & slashes post-71 RRIF bomb)
+        const rrspShare = Math.min(1, roomNom / Math.max(1, effectiveSpend * 1.25));
+        const rem = Math.max(0, 1 - rrspShare);
+        const nonRrspSum = Math.max(1e-6, (percentages[0] || 0) + (percentages[2] || 0));
+        actionPct = [
+          rem * ((percentages[0] || 0) / nonRrspSum),
+          rrspShare,
+          rem * ((percentages[2] || 0) / nonRrspSum)
+        ];
+      }
+    }
+    const effPct = this.normalizeActionForState(actionPct, state);
     const preTax = getPreTaxWithdrawals(state, effPct, true, cumInf, nonRegDivUsedForSpend);
     state.income = origIncome;
     state.postTaxAmountNeededPerYear = baseSpend;
@@ -1083,13 +1106,17 @@ export class RlOptimizerService {
     let meltdownGross = 0;
     let meltdownTax = 0;
     const meltCeilingReal = yearContext?.rrspMeltdownCeilingReal || 0;
-    if (meltCeilingReal > 0 && age < 71 && rrsp.principalAmount > 500) {
+    const tfsaOnlyShift = meltMode === 'tfsa_only' || meltMode === 'spend_rrsp_first';
+    if (meltCeilingReal > 0 && meltMode !== 'none' && age < 71 && rrsp.principalAmount > 500) {
       const yrsTo71 = Math.max(1, 71 - age);
       const inflEst = Math.max(0.015, state.inflationRate || 0.025);
       const projAt71Real = (rrsp.principalAmount * Math.pow(1 + Math.max(0.03, state.interestRate), yrsTo71)) / (cumInf * Math.pow(1 + inflEst, yrsTo71));
-      const headroom = Math.max(0, meltCeilingReal * cumInf - taxableIncome);
-      if (headroom > 500 && projAt71Real > 300_000) {
-        meltdownGross = Math.min(rrsp.principalAmount, headroom);
+      const tfsaAnnualRoom = 7000 * cumInf;
+      const rawHeadroom = Math.max(0, meltCeilingReal * cumInf - taxableIncome);
+      // In tfsa_only / spend_rrsp_first mode, only shift enough extra RRSP to fill annual TFSA room (~1.4x gross to net $7k indexed)
+      const capHeadroom = tfsaOnlyShift ? Math.min(rawHeadroom, tfsaAnnualRoom * 1.45) : rawHeadroom;
+      if (capHeadroom > 500 && projAt71Real > 250_000) {
+        meltdownGross = Math.min(rrsp.principalAmount, capHeadroom);
         rrsp.principalAmount -= meltdownGross;
         actualRrsp += meltdownGross;
         const nextTaxable = taxableIncome + meltdownGross;
@@ -1099,8 +1126,6 @@ export class RlOptimizerService {
         const nextTotalTax = nextIncTax + nextOas;
         meltdownTax = Math.max(0, nextTotalTax - taxesPaid);
         const netShift = Math.max(0, meltdownGross - meltdownTax);
-        // Route after-tax meltdown proceeds into TFSA first (annual CPI-indexed $7,000 room), remainder into Non-Reg ACB
-        const tfsaAnnualRoom = 7000 * cumInf;
         const toTfsa = Math.min(netShift, tfsaAnnualRoom);
         const toNonReg = Math.max(0, netShift - toTfsa);
         tfsa.principalAmount += toTfsa;
@@ -1330,7 +1355,8 @@ export class RlOptimizerService {
         floorLockAmount: config.floorLockAmount,
         spendPctConfig: config.spendPctConfig,
         backToWorkConfig: config.backToWorkConfig,
-        rrspMeltdownCeilingReal: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownCeilingReal || 0) : 0
+        rrspMeltdownCeilingReal: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownCeilingReal || 0) : 0,
+        rrspMeltdownMode: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownMode || 'none') : 'none'
       });
       const stepInf = rStep.cpi !== undefined ? rStep.cpi : state.inflationRate;
       if (stepInf > 0) cumInflation *= 1 + stepInf;
@@ -1674,9 +1700,17 @@ export class RlOptimizerService {
 
     // Optimize pre-71 RRSP meltdown bracket ceiling (today's $) for this exact user profile
     let optimalMeltdownCeilingReal = 0;
+    let optimalMeltdownMode: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt' = 'none';
     if (baseState.accounts[1].getTotalValue() > 25_000 && (Number(form?.currentAge) || 35) < 70) {
-      const candCeilings = [0, 55_000, 90_000, 111_000];
-      const probePaths = marketPaths.slice(0, Math.min(4, marketPaths.length));
+      const candSpecs: { ceil: number; mode: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt' }[] = [
+        { ceil: 0, mode: 'none' },
+        { ceil: 95_000, mode: 'tfsa_only' },
+        { ceil: 55_000, mode: 'spend_rrsp_first' },
+        { ceil: 90_000, mode: 'spend_rrsp_first' },
+        { ceil: 111_000, mode: 'spend_rrsp_first' },
+        { ceil: 90_000, mode: 'full_melt' }
+      ];
+      const probePaths = marketPaths.slice(0, Math.min(8, marketPaths.length));
       let bestScore = -Infinity;
       const startAge0 = Number(form?.currentAge) || 35;
       const infl0 = (Number(form?.inflationRate) || 2.5) / 100;
@@ -1689,7 +1723,8 @@ export class RlOptimizerService {
       const btw0 = form?.enableBackToWork
         ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: initTot0 * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), startAge: startAge0, untilRecovery: true }
         : undefined;
-      for (const ceil of candCeilings) {
+      for (const spec of candSpecs) {
+        const ceil = spec.ceil;
         let scoreSum = 0;
         for (const pth of probePaths) {
           const st = baseState.cloneAccountState();
@@ -1713,7 +1748,8 @@ export class RlOptimizerService {
               floorLockAmount: floor0,
               spendPctConfig: spendPct0,
               backToWorkConfig: btw0,
-              rrspMeltdownCeilingReal: ceil
+              rrspMeltdownCeilingReal: ceil,
+              rrspMeltdownMode: spec.mode
             });
             life += sr.survivedFraction;
             lastR = pth[y].market;
@@ -1733,10 +1769,11 @@ export class RlOptimizerService {
         if (scoreSum > bestScore) {
           bestScore = scoreSum;
           optimalMeltdownCeilingReal = ceil;
+          optimalMeltdownMode = spec.mode;
         }
       }
     }
-    config = { ...config, rrspMeltdownCeilingReal: optimalMeltdownCeilingReal };
+    config = { ...config, rrspMeltdownCeilingReal: optimalMeltdownCeilingReal, rrspMeltdownMode: optimalMeltdownMode };
 
     const rlLifespans: number[] = [];
     const rlTaxes: number[] = [];
@@ -1746,6 +1783,19 @@ export class RlOptimizerService {
     const detTaxes: number[] = [];
     const randLifespans: number[] = [];
     const randTaxes: number[] = [];
+    const rlAfterTaxArr: number[] = [];
+    const rlNetLegacyArr: number[] = [];
+    const rlDeathTaxArr: number[] = [];
+    const randAfterTaxArr: number[] = [];
+    const randNetLegacyArr: number[] = [];
+    const randDeathTaxArr: number[] = [];
+    const evalProvince = baseState.province || 'Ontario';
+    const evalComputeProvTax = (taxableIncome: number) => {
+      if (taxableIncome <= 0) return 0;
+      const post = calculatePostTaxAmount(taxableIncome, true, evalProvince, 0);
+      return Math.max(0, taxableIncome - post);
+    };
+    const evalCharityPct = Math.max(0, Math.min(100, Number(form?.charityRatioPct) || 0));
 
     const rlAllSeries: number[][] = [];
     const mpcAllSeries: number[][] = [];
@@ -1800,6 +1850,8 @@ export class RlOptimizerService {
         let lastReturn = config.meanReturn;
         let lifespan = 0;
         let taxes = 0;
+        let afterTaxDrawn = 0;
+        let rlDepleted = false;
         const series = new Array<number>(config.maxYears + 1).fill(0);
         const sTfsa = new Array<number>(config.maxYears + 1).fill(0);
         const sRrsp = new Array<number>(config.maxYears + 1).fill(0);
@@ -1844,10 +1896,12 @@ export class RlOptimizerService {
             yearIndex: year,
             cashWedgeRef,
             rrspMeltdownCeilingReal: optimalMeltdownCeilingReal,
+            rrspMeltdownMode: optimalMeltdownMode,
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
           });
           lifespan += stepRes.survivedFraction;
           taxes += stepRes.taxesPaid;
+          afterTaxDrawn += Math.max(0, stepRes.wTfsa + stepRes.wRrsp + stepRes.wMarg + (stepRes.incomeBase || 0) + (stepRes.govBenefits || 0) + (stepRes.dividendsCash || 0) - stepRes.taxesPaid);
           lastReturn = path[year].market;
           const endBal =
             state.accounts[0].getTotalValue() +
@@ -1857,10 +1911,28 @@ export class RlOptimizerService {
           sTfsa[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[0].getTotalValue());
           sRrsp[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[1].getTotalValue());
           sMarg[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-          if (stepRes.depleted) break;
+          if (stepRes.depleted) { rlDepleted = true; break; }
         }
         rlLifespans.push(lifespan);
         rlTaxes.push(taxes);
+        rlAfterTaxArr.push(afterTaxDrawn);
+        if (!rlDepleted) {
+          const est = evaluateEstateAtDeath({
+            endTfsa: state.accounts[0].getTotalValue(),
+            endRrsp: state.accounts[1].getTotalValue(),
+            endMargPrincipal: state.accounts[2].principalAmount + (cashWedgeRef?.balance ?? 0),
+            endMargCapGain: state.accounts[2].capitalGainsAmount,
+            province: evalProvince,
+            charityRatioPct: evalCharityPct,
+            capitalGainsInclusionRate: state.accounts[2].capitalGainsTaxablePercentage,
+            computeTax: evalComputeProvTax
+          });
+          rlNetLegacyArr.push(est.totalCombinedLegacy);
+          rlDeathTaxArr.push(est.terminalTaxPaid);
+        } else {
+          rlNetLegacyArr.push(0);
+          rlDeathTaxArr.push(0);
+        }
         rlAllSeries.push(series);
         rlTfsaSeries.push(sTfsa); rlRrspSeries.push(sRrsp); rlMargSeries.push(sMarg);
       }
@@ -1898,6 +1970,7 @@ export class RlOptimizerService {
             yearIndex: year,
             cashWedgeRef,
             rrspMeltdownCeilingReal: optimalMeltdownCeilingReal,
+            rrspMeltdownMode: optimalMeltdownMode,
             floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
           });
           lifespan += stepRes.survivedFraction;
@@ -1985,6 +2058,8 @@ export class RlOptimizerService {
         const cashWedgeRef = initCashWedge(state);
         let lifespan = 0;
         let taxes = 0;
+        let afterTaxDrawn = 0;
+        let randDepleted = false;
         const series = new Array<number>(config.maxYears + 1).fill(0);
         series[0] = Math.round(initTotal);
 
@@ -2011,16 +2086,35 @@ export class RlOptimizerService {
           });
           lifespan += stepRes.survivedFraction;
           taxes += stepRes.taxesPaid;
+          afterTaxDrawn += Math.max(0, stepRes.wTfsa + stepRes.wRrsp + stepRes.wMarg + (stepRes.incomeBase || 0) + (stepRes.govBenefits || 0) + (stepRes.dividendsCash || 0) - stepRes.taxesPaid);
           const endBal =
             state.accounts[0].getTotalValue() +
             state.accounts[1].getTotalValue() +
             state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
           series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
-          if (stepRes.depleted) break;
+          if (stepRes.depleted) { randDepleted = true; break; }
         }
         randLifespans.push(lifespan);
         randTaxes.push(taxes);
         randAllSeries.push(series);
+        randAfterTaxArr.push(afterTaxDrawn);
+        if (!randDepleted) {
+          const est = evaluateEstateAtDeath({
+            endTfsa: state.accounts[0].getTotalValue(),
+            endRrsp: state.accounts[1].getTotalValue(),
+            endMargPrincipal: state.accounts[2].principalAmount + (cashWedgeRef?.balance ?? 0),
+            endMargCapGain: state.accounts[2].capitalGainsAmount,
+            province: evalProvince,
+            charityRatioPct: evalCharityPct,
+            capitalGainsInclusionRate: state.accounts[2].capitalGainsTaxablePercentage,
+            computeTax: evalComputeProvTax
+          });
+          randNetLegacyArr.push(est.totalCombinedLegacy);
+          randDeathTaxArr.push(est.terminalTaxPaid);
+        } else {
+          randNetLegacyArr.push(0);
+          randDeathTaxArr.push(0);
+        }
       }
 
       if ((r + 1) % 25 === 0 || r === config.evalRuns - 1) {
@@ -2042,7 +2136,14 @@ export class RlOptimizerService {
     }
 
     const meanEnd = (all: number[][]) => all.length ? all.reduce((acc, row) => acc + (row[Math.min(config.maxYears, row.length - 1)] || 0), 0) / all.length : 0;
-    const rlStats = { ...this.computeStats('Stochastic RL (GPU Policy)', rlLifespans, rlTaxes, config.targetYears), avgEndBalance: meanEnd(rlAllSeries) };
+    const meanArr = (arr: number[]) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+    const rlStats = {
+      ...this.computeStats('Stochastic RL (GPU Policy)', rlLifespans, rlTaxes, config.targetYears),
+      avgEndBalance: meanEnd(rlAllSeries),
+      avgLifetimeAfterTax: meanArr(rlAfterTaxArr),
+      avgNetLegacy: meanArr(rlNetLegacyArr),
+      avgDeathTax: meanArr(rlDeathTaxArr)
+    };
     const mpcStats = { ...this.computeStats('Dynamic MPC (Year-by-Year)', mpcLifespans, mpcTaxes, config.targetYears), avgEndBalance: meanEnd(mpcAllSeries) };
     const deterministicStats = {
       ...this.computeStats(
@@ -2053,7 +2154,13 @@ export class RlOptimizerService {
       ),
       avgEndBalance: meanEnd(detAllSeries)
     };
-    const randomStats = { ...this.computeStats('Random Baseline', randLifespans, randTaxes, config.targetYears), avgEndBalance: meanEnd(randAllSeries) };
+    const randomStats = {
+      ...this.computeStats('Random Baseline', randLifespans, randTaxes, config.targetYears),
+      avgEndBalance: meanEnd(randAllSeries),
+      avgLifetimeAfterTax: meanArr(randAfterTaxArr),
+      avgNetLegacy: meanArr(randNetLegacyArr),
+      avgDeathTax: meanArr(randDeathTaxArr)
+    };
 
     let tiesOrWinsVsDet = 0;
     let tiesOrWinsVsMpc = 0;
