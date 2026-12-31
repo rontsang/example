@@ -477,31 +477,34 @@ app-displaywindow {
   display: none;
 }
 .bit-track {
-  width: 28px;
-  height: 16px;
+  width: 34px;
+  height: 18px;
   border-radius: 999px;
-  background: #3d4658;
+  background: #323846;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.38);
   position: relative;
-  transition: background-color 0.18s ease;
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   flex-shrink: 0;
 }
 .bit-thumb {
   position: absolute;
-  top: 2px;
+  top: 50%;
   left: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: #f8fafc;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  transition: transform 0.18s ease;
+  background: #e5e9f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  transform: translate(0, -50%);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
 }
 .banner-inflation-toggle input:checked + .bit-track {
-  background: #6eaec2;
+  background: #38bdf8;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 .banner-inflation-toggle input:checked + .bit-track .bit-thumb {
-  transform: translateX(12px);
-  background: #f8fafc;
+  transform: translate(16px, -50%);
+  background: #ffffff;
 }
 .bit-label {
   white-space: nowrap;
