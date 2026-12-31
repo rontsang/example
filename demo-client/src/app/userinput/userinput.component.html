@@ -92,27 +92,24 @@
     </h3>
     <div class="card-body" [class.collapsed]="collapsedCards['spending']">
     <div class="row row-income-spend spend-card-stack">
-      <div class="col spend-col">
-        <label class="spend-label-row" for="amountPerYearNumber">
-          <span>Annual Spend</span>
-          <span class="spend-mode-toggle" role="group" aria-label="Spend input mode">
-            <button type="button" class="smt-btn" [class.active]="spendMode === 'amount'" (click)="setSpendMode('amount')">$</button>
-            <button type="button" class="smt-btn" [class.active]="spendMode === 'pct'" (click)="setSpendMode('pct')">%</button>
-          </span>
-        </label>
-        <input *ngIf="spendMode === 'amount'" [class.red-border]="updateNeeded" appCurrencyFormat type="text" id="amountPerYearNumber" formControlName="amountPerYear">
+      <div class="col spend-primary-row">
+        <span class="spend-mode-toggle" role="group" aria-label="Spend input mode">
+          <button type="button" class="smt-btn" [class.active]="spendMode === 'amount'" (click)="setSpendMode('amount')">$</button>
+          <button type="button" class="smt-btn" [class.active]="spendMode === 'pct'" (click)="setSpendMode('pct')">%</button>
+        </span>
+        <input *ngIf="spendMode === 'amount'" [class.red-border]="updateNeeded" appCurrencyFormat type="text" id="amountPerYearNumber" formControlName="amountPerYear" aria-label="Annual spend amount">
         <div *ngIf="spendMode === 'pct'" class="spend-pct-box">
-          <input type="number" id="amountPerYearPct" min="0" max="25" step="0.1" [(ngModel)]="spendPctOfNetWorth" [ngModelOptions]="{standalone: true}" (change)="onSpendPctChange()">
+          <input type="number" id="amountPerYearPct" min="0" max="25" step="0.1" [(ngModel)]="spendPctOfNetWorth" [ngModelOptions]="{standalone: true}" (change)="onSpendPctChange()" aria-label="Annual spend percentage">
           <span class="spend-pct-unit">%</span>
         </div>
       </div>
       <div class="spend-minmax-row" *ngIf="spendMode === 'pct'">
-        <label class="spend-bound-col">
-          <span>Min</span>
+        <label class="spend-bound-inline">
+          <span class="sbi-tag">Min</span>
           <input type="number" min="0" step="1000" [(ngModel)]="spendMinAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()">
         </label>
-        <label class="spend-bound-col">
-          <span>Max</span>
+        <label class="spend-bound-inline">
+          <span class="sbi-tag">Max</span>
           <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()">
         </label>
       </div>
