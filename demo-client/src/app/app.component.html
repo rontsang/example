@@ -42,8 +42,12 @@
      [class.mobile-input-view]="activeMobileView === 'input'" 
      [class.mobile-output-view]="activeMobileView === 'output'">
 <!--    <mat-slider [(ngModel)]="currentValue"></mat-slider>-->
-  <app-userinput></app-userinput>
+  <div class="col-pane input-col-pane">
+    <div class="col-section-label">Inputs</div>
+    <app-userinput></app-userinput>
+  </div>
   <div class="output-wrapper">
+    <div class="col-section-label">Output: ML Unified Strategy</div>
     <button class="back-to-input-btn" (click)="switchToInputView()">
       &larr; Return to Input
     </button>

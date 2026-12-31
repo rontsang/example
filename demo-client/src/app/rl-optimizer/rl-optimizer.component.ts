@@ -2179,7 +2179,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             if (!xScale || !area) return;
             const rawEvs: any[] = Array.isArray(this.inputData?.lifeEvents) ? this.inputData.lifeEvents : [];
             const activeEvs = rawEvs
-              .filter((e: any) => e && e.enabled !== false && Number(e.startAge) > 0 && Number(e.amount) !== 0)
+              .filter((e: any) => e && e.enabled !== false && Number(e.startAge) > 0 && Number(e.annualAmount ?? e.amount) !== 0)
               .sort((a: any, b: any) => Number(a.startAge) - Number(b.startAge));
             if (!activeEvs.length) return;
             const c = chart.ctx;
@@ -2190,7 +2190,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               const sign = amt >= 0 ? '+' : '-';
               const abs = Math.abs(amt);
               const num = abs >= 1_000_000 ? `${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}M` : `${Math.round(abs / 1000)}k`;
-              return `${sign}${num}${oneTime ? '' : '/yr'}`;
+              return `${sign}$${num}${oneTime ? '' : '/yr'}`;
             };
             c.save();
             c.font = '600 9.5px "Roboto Mono", monospace';
@@ -2203,7 +2203,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               const x = xScale.getPixelForValue(idx);
               if (x < area.left + 2 || x > area.right - 2) continue;
               const isOneTime = eAge <= sAge;
-              const amt = Number(ev.amount) || 0;
+              const amt = Number(ev.annualAmount ?? ev.amount) || 0;
               const strokeCol = isOneTime
                 ? (amt >= 0 ? 'rgba(52, 211, 153, 0.72)' : 'rgba(248, 113, 113, 0.72)')
                 : (amt >= 0 ? 'rgba(136, 192, 208, 0.72)' : 'rgba(251, 191, 36, 0.72)');
@@ -2211,7 +2211,6 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 ? (amt >= 0 ? '#6ee7b7' : '#fca5a5')
                 : (amt >= 0 ? '#a3e6ff' : '#fde68a');
 
-              // Vertical dashed event line
               c.beginPath();
               c.strokeStyle = strokeCol;
               c.lineWidth = 1.25;
@@ -2221,29 +2220,20 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               c.stroke();
               c.setLineDash([]);
 
-              // Compact pill tag staggered vertically if events are close
-              const rawName = String(ev.name || 'Event').trim().slice(0, 14);
+              const rawName = String(ev.label || ev.name || 'Event').trim().slice(0, 18);
               const label = `${rawName} ${fmtEvt(amt, isOneTime)}`;
               const tw = c.measureText(label).width;
-              const pw = tw + 10;
-              const ph = 16;
-              const px = Math.max(area.left + 3, Math.min(area.right - pw - 3, x - pw / 2));
+              const pw = tw + 12;
+              const ph = 17;
               let py = area.top + 6;
-              if (this.chartVisualMode === 'heatmap') {
-                const legLeft = area.left + 8;
-                const legRight = legLeft + 192;
-                const legBottom = area.top + 36;
-                if (px < legRight + 6 && px + pw > legLeft - 6 && py < legBottom + 6) {
-                  py = legBottom + 6;
-                }
-              }
               for (const prev of placedXs) {
                 if (Math.abs(x - prev.x) < pw + 8 && Math.abs(py - prev.y) < ph + 3) {
                   py = prev.y + ph + 4;
                 }
               }
               placedXs.push({ x, y: py });
-              c.fillStyle = 'rgba(24, 29, 40, 0.88)';
+              const px = Math.max(area.left + 3, Math.min(area.right - pw - 3, x - pw / 2));
+              c.fillStyle = 'rgba(24, 29, 40, 0.90)';
               c.strokeStyle = strokeCol;
               c.lineWidth = 1;
               c.beginPath();

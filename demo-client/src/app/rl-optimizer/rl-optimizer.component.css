@@ -1391,3 +1391,36 @@
   align-items: center;
   gap: 8px;
 }
+.bell-legend-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  width: 100%;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 0 4px;
+}
+.bell-legend-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  font-family: "Roboto Mono", monospace;
+}
+.bell-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-bottom: 1px;
+}
+.bell-legend-val {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.bell-legend-pct {
+  font-size: 9.5px;
+  color: #9aa5b8;
+}

@@ -56,13 +56,11 @@
           Income
           <span class="income-pretax-hint">pre-tax</span>
         </label>
-        <div class="income-total-pill">
-          <span class="income-total-val">${{ incomeStreamsTotal | number:'1.0-0' }}</span>
-          <button type="button" class="note-toggle-btn income-add-btn" (click)="addIncomeStream()" title="Add income stream">+ Add</button>
-        </div>
+        <span class="income-total-val">${{ incomeStreamsTotal | number:'1.0-0' }}</span>
       </div>
       <div class="income-streams-list">
         <div class="income-stream-row" *ngFor="let st of incomeStreams; let i = index">
+          <button type="button" class="income-stream-del" (click)="removeIncomeStream(i)" title="Remove stream">&times;</button>
           <input
             type="text"
             class="income-stream-label"
@@ -79,8 +77,8 @@
             [ngModelOptions]="{standalone: true}"
             (change)="onIncomeStreamsChange()"
             placeholder="0">
-          <button type="button" class="income-stream-del" (click)="removeIncomeStream(i)" title="Remove stream">&times;</button>
         </div>
+        <button type="button" class="income-add-row-btn" (click)="addIncomeStream()">+ Add income stream</button>
       </div>
     </div>
     </div>

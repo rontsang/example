@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_CANADIAN_BENEFITS,
   OAS_CLAWBACK_THRESHOLD_2024,
+  computeCanadianDividendTaxCredit,
+  computeEventAdjustedBuybackCashflow,
   computeMaxDrawdownPct,
   computeOasClawback,
+  computeStickyCrashDividend,
   computeTailRiskMetrics,
   evaluateEstateAtDeath,
   findParetoOptimalIds,
@@ -170,6 +173,37 @@ test('Estate at Death (Blended 40% Charity / 60% Heirs): Optimal routing priorit
   // Combined after-tax estate strictly beats naive proportional settlement
   assert.ok(res.totalCombinedLegacy > res.naiveCombinedLegacy);
   assert.ok(res.taxSavedByRouting > 100_000, `Expected >$100k saved vs naive, got ${res.taxSavedByRouting}`);
+});
+
+test('CRA Eligible Dividend Tax Credit (DTC): 38% gross-up and Ontario combined 25.02% credit', () => {
+  const dtc = computeCanadianDividendTaxCredit(10_000, 'Ontario');
+  assert.equal(Math.round(dtc.grossedUpAmount), 13_800);
+  assert.ok(dtc.totalCredit > 3440 && dtc.totalCredit < 3465, `Expected ~$3,453 DTC, got ${dtc.totalCredit}`);
+});
+
+test('Sticky crash dividends hold up during -30% bear markets instead of collapsing with share price', () => {
+  const crashDiv = computeStickyCrashDividend(30_000, 700_000, 0.03, -0.30);
+  assert.equal(Math.round(crashDiv), 28_200);
+  const boomDiv = computeStickyCrashDividend(30_000, 1_150_000, 0.03, 0.15);
+  assert.equal(Math.round(boomDiv), 34_500);
+});
+
+test('Event-adjusted buybacks contract -55% in severe crashes, -25% in mild bears, and expand +20% in booms', () => {
+  const crash = computeEventAdjustedBuybackCashflow(1_000_000, 0.02, -0.25);
+  assert.equal(crash.regime, 'severe_crash');
+  assert.equal(Math.round(crash.harvestableCash), 9_000); // 0.45 * $20k
+
+  const mild = computeEventAdjustedBuybackCashflow(1_000_000, 0.02, -0.10);
+  assert.equal(mild.regime, 'mild_bear');
+  assert.equal(Math.round(mild.harvestableCash), 15_000); // 0.75 * $20k
+
+  const normal = computeEventAdjustedBuybackCashflow(1_000_000, 0.02, 0.07);
+  assert.equal(normal.regime, 'normal');
+  assert.equal(Math.round(normal.harvestableCash), 20_000);
+
+  const boom = computeEventAdjustedBuybackCashflow(1_000_000, 0.02, 0.22);
+  assert.equal(boom.regime, 'boom');
+  assert.equal(Math.round(boom.harvestableCash), 24_000); // 1.20 * $20k
 });
 
 console.log(`All ${passed} tests passed!`);
