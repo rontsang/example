@@ -146,7 +146,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   bellGradRightBluePct: string = "75%";
   bellGradTailLeftPct: string = "8%";
   bellGradTailRightPct: string = "92%";
-  bellCurveMarkers: { dotX: number; dotY: number; labelX: number; key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; color: string }[] = [];
+  bellCurveMarkers: { dotX: number; dotY: number; labelX: number; pctX: number; key: "btm01" | "btm1" | "bottom5" | "bottom10" | "median" | "top10" | "top5"; pct: string; color: string }[] = [];
 
   private computeDynamicBellCurve(raw: { btm01: number; btm1: number; bottom5: number; bottom10: number; median: number; top10: number; top5: number }): void {
     const baseY = 54;
@@ -197,11 +197,18 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const logSpan = Math.max(0.15, logMax - logMin);
     const xOf = (v: number) => minX + ((Math.log(Math.max(1000, v)) - logMin) / logSpan) * (maxX - minX);
 
-    const peakX = +Math.max(minX + 24, Math.min(maxX - 24, xOf(med))).toFixed(1);
-    const sigPxL = Math.max(10, (xOf(med) - xOf(lo10)) / 1.2816);
-    const sigPxR = Math.max(10, (xOf(hi90) - xOf(med)) / 1.2816);
+    // Always give the bell generous horizontal breathing room so dots/labels stay readable at every age
+    // while still physically widening, flattening, and shifting right as wealth grows!
+    const rawSigL = Math.max(0, (xOf(med) - xOf(lo10)) / 1.2816);
+    const rawSigR = Math.max(0, (xOf(hi90) - xOf(med)) / 1.2816);
     const spreadRatio = Math.max(0, Math.min(1, Math.log(hi975 / lo025) / logSpan));
-    const amp = +(47 - 16 * spreadRatio).toFixed(2);
+    const sigPxL = Math.max(46, Math.min(110, 46 + rawSigL * 0.72));
+    const sigPxR = Math.max(46, Math.min(130, 46 + rawSigR * 0.85));
+    // Keep peak safely inside [minX + 2.6*sigPxL, maxX - 2.3*sigPxR] so the full bell fits with zero crowding
+    const minPeak = Math.min(310, minX + Math.min(200, sigPxL * 2.5));
+    const maxPeak = Math.max(330, maxX - Math.min(180, sigPxR * 2.2));
+    const peakX = +Math.max(minPeak, Math.min(maxPeak, 210 + ((Math.log(med) - logMin) / logSpan) * 240)).toFixed(1);
+    const amp = +(48 - 14 * spreadRatio).toFixed(2);
 
     // Always taper smoothly down to the baseline (never hard-clip with a vertical cliff!)
     const leftTailZ = Math.max(selTail.z + 1.0, 3.25);
@@ -239,36 +246,56 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         dotX,
         dotY: yAtX(dotX),
         labelX: dotX,
+        pctX: dotX,
         key: m.key,
         pct: m.pct,
         color: m.color
       };
     });
-    // Keep every label locked straight under its dot; only push colliding labels apart (no global recenter)
-    const minGap = rawMarkers.length >= 7 ? 56 : 62;
-    const maxLabelX = 606;
-    const minLabelX = 34;
-    for (let i = 1; i < rawMarkers.length; i++) {
-      if (rawMarkers[i].labelX - rawMarkers[i - 1].labelX < minGap) {
-        rawMarkers[i].labelX = +(rawMarkers[i - 1].labelX + minGap).toFixed(1);
-      }
-    }
-    if (rawMarkers.length && rawMarkers[rawMarkers.length - 1].labelX > maxLabelX) {
-      rawMarkers[rawMarkers.length - 1].labelX = maxLabelX;
-      for (let i = rawMarkers.length - 2; i >= 0; i--) {
-        if (rawMarkers[i + 1].labelX - rawMarkers[i].labelX < minGap) {
-          rawMarkers[i].labelX = +(rawMarkers[i + 1].labelX - minGap).toFixed(1);
+    // Median-anchored two-sided outward solver (docs/bell-curve-design.md Section 3.3)
+    // Anchors 50% median at exact dotX and resolves overlaps outward using actual text widths.
+    const medIdx = Math.max(0, rawMarkers.findIndex(m => m.key === 'median'));
+    const fmtShortBell = (v: number) => {
+      const n = Number(v) || 0;
+      if (n <= 1) return '$0';
+      return n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2)}M` : `$${Math.round(n / 1_000)}k`;
+    };
+    const estDolW = (m: any) => fmtShortBell(raw[m.key as keyof typeof raw] || 0).length * 6.5 + 8;
+    const estPctW = (m: any) => m.pct.length * 5.6 + 8;
+    const solveOutward = (prop: 'labelX' | 'pctX', widthFn: (m: any) => number, loBound: number, hiBound: number) => {
+      for (let i = medIdx - 1; i >= 0; i--) {
+        const minSep = (widthFn(rawMarkers[i]) + widthFn(rawMarkers[i + 1])) / 2;
+        if (rawMarkers[i + 1][prop] - rawMarkers[i][prop] < minSep) {
+          rawMarkers[i][prop] = +(rawMarkers[i + 1][prop] - minSep).toFixed(1);
         }
       }
-    }
-    if (rawMarkers.length && rawMarkers[0].labelX < minLabelX) {
-      rawMarkers[0].labelX = minLabelX;
-      for (let i = 1; i < rawMarkers.length; i++) {
-        if (rawMarkers[i].labelX - rawMarkers[i - 1].labelX < minGap) {
-          rawMarkers[i].labelX = +(rawMarkers[i - 1].labelX + minGap).toFixed(1);
+      for (let i = medIdx + 1; i < rawMarkers.length; i++) {
+        const minSep = (widthFn(rawMarkers[i - 1]) + widthFn(rawMarkers[i])) / 2;
+        if (rawMarkers[i][prop] - rawMarkers[i - 1][prop] < minSep) {
+          rawMarkers[i][prop] = +(rawMarkers[i - 1][prop] + minSep).toFixed(1);
         }
       }
-    }
+      if (rawMarkers.length && rawMarkers[0][prop] < loBound) {
+        rawMarkers[0][prop] = loBound;
+        for (let i = 1; i < rawMarkers.length; i++) {
+          const minSep = (widthFn(rawMarkers[i - 1]) + widthFn(rawMarkers[i])) / 2;
+          if (rawMarkers[i][prop] - rawMarkers[i - 1][prop] < minSep) {
+            rawMarkers[i][prop] = +(rawMarkers[i - 1][prop] + minSep).toFixed(1);
+          }
+        }
+      }
+      if (rawMarkers.length && rawMarkers[rawMarkers.length - 1][prop] > hiBound) {
+        rawMarkers[rawMarkers.length - 1][prop] = hiBound;
+        for (let i = rawMarkers.length - 2; i >= 0; i--) {
+          const minSep = (widthFn(rawMarkers[i]) + widthFn(rawMarkers[i + 1])) / 2;
+          if (rawMarkers[i + 1][prop] - rawMarkers[i][prop] < minSep) {
+            rawMarkers[i][prop] = +(rawMarkers[i + 1][prop] - minSep).toFixed(1);
+          }
+        }
+      }
+    };
+    solveOutward('labelX', estDolW, 30, 610);
+    solveOutward('pctX', estPctW, 22, 618);
     this.bellCurveMarkers = rawMarkers;
   }
   hoveredYearReadout: { age: number; median: string; top10: string; bottom10: string; top5: string; bottom5: string; btm1: string; btm01: string; hold: string; draw: string; holdingsBar: { label: string; ticker: string; pct: number; color: string }[] } | null = null;
@@ -1942,18 +1969,20 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                   }
                 }
               },
+              border: { color: 'rgba(255, 255, 255, 0.06)' },
               grid: { color: 'rgba(255, 255, 255, 0.06)' }
             },
             y: {
               type: effectiveScale,
               afterFit(axis: any) {
-                axis.width = Math.max(axis.width, 132);
+                axis.width = Math.max(axis.width, 108);
               },
+              border: { color: 'rgba(255, 255, 255, 0.06)' },
               beginAtZero: effectiveScale === 'linear',
               min: effectiveScale === 'logarithmic' ? dynamicLogMin : 0,
               max: effectiveScale === 'linear' ? yMaxCap : undefined,
               title: {
-                display: true,
+                display: false,
                 text: (this.dollarMode === 'real' ? "Portfolio Balance (Today's $" : "Portfolio Balance (Future $") + (effectiveScale === 'logarithmic' ? ', Log Scale)' : ')'),
                 color: '#bababa'
               },
@@ -2193,14 +2222,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             const nPts = (chart.data?.labels || []).length;
             if (nPts < 2) return;
             const baseAge = Number(this.currentAge) || 35;
-            const fmtEvt = (amt: number, oneTime: boolean) => {
-              const sign = amt >= 0 ? '+' : '-';
-              const abs = Math.abs(amt);
-              const num = abs >= 1_000_000 ? `${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}M` : `${Math.round(abs / 1000)}k`;
-              return `${sign}$${num}${oneTime ? '' : '/yr'}`;
-            };
             c.save();
-            c.font = '600 9.5px "Roboto Mono", monospace';
+            c.font = '600 10px "Roboto Mono", monospace';
             const placedXs: { x: number; y: number }[] = [];
             for (const ev of activeEvs) {
               const sAge = Number(ev.startAge);
@@ -2211,47 +2234,35 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               if (x < area.left + 2 || x > area.right - 2) continue;
               const isOneTime = eAge <= sAge;
               const amt = Number(ev.annualAmount ?? ev.amount) || 0;
-              const strokeCol = isOneTime
-                ? (amt >= 0 ? 'rgba(52, 211, 153, 0.72)' : 'rgba(248, 113, 113, 0.72)')
-                : (amt >= 0 ? 'rgba(136, 192, 208, 0.72)' : 'rgba(251, 191, 36, 0.72)');
-              const textCol = isOneTime
-                ? (amt >= 0 ? '#6ee7b7' : '#fca5a5')
-                : (amt >= 0 ? '#a3e6ff' : '#fde68a');
+              const strokeCol = 'rgba(236, 239, 244, 0.55)';
+              const textCol = '#eceff4';
 
+              const label = String(ev.label || ev.name || 'Event').trim().slice(0, 22);
+              const tw = c.measureText(label).width;
+              let py = area.top + 8;
+              for (const prev of placedXs) {
+                if (Math.abs(x - prev.x) < tw + 14 && Math.abs(py - prev.y) < 14) {
+                  py = prev.y + 14;
+                }
+              }
+              placedXs.push({ x, y: py });
+
+              // Vertical dashed line starts cleanly below the text label
               c.beginPath();
               c.strokeStyle = strokeCol;
-              c.lineWidth = 1.25;
+              c.lineWidth = 1.2;
               c.setLineDash([4, 3]);
-              c.moveTo(x, area.top + 4);
+              c.moveTo(x, py + 9);
               c.lineTo(x, area.bottom);
               c.stroke();
               c.setLineDash([]);
 
-              const rawName = String(ev.label || ev.name || 'Event').trim().slice(0, 18);
-              const label = `${rawName} ${fmtEvt(amt, isOneTime)}`;
-              const tw = c.measureText(label).width;
-              const pw = tw + 12;
-              const ph = 17;
-              let py = area.top + 6;
-              for (const prev of placedXs) {
-                if (Math.abs(x - prev.x) < pw + 8 && Math.abs(py - prev.y) < ph + 3) {
-                  py = prev.y + ph + 4;
-                }
-              }
-              placedXs.push({ x, y: py });
-              const px = Math.max(area.left + 3, Math.min(area.right - pw - 3, x - pw / 2));
-              c.fillStyle = 'rgba(24, 29, 40, 0.90)';
-              c.strokeStyle = strokeCol;
-              c.lineWidth = 1;
-              c.beginPath();
-              if (typeof c.roundRect === 'function') c.roundRect(px, py, pw, ph, 4);
-              else c.rect(px, py, pw, ph);
-              c.fill();
-              c.stroke();
+              // Clean text only (no background pill, no border, no $ amount)
+              const px = Math.max(area.left + tw / 2 + 2, Math.min(area.right - tw / 2 - 2, x));
               c.fillStyle = textCol;
               c.textAlign = 'center';
               c.textBaseline = 'middle';
-              c.fillText(label, px + pw / 2, py + ph / 2 + 0.5);
+              c.fillText(label, px, py);
             }
             c.restore();
           }
