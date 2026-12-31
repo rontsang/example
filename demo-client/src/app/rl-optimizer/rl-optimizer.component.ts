@@ -485,6 +485,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const savedLines = localStorage.getItem('northrunway_show_lines_v1');
       if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
       if (savedLines === '0' || savedLines === '1') this.showLines = savedLines === '1';
+      const savedYScale = localStorage.getItem('northrunway_density_y_scale_v1');
+      if (savedYScale === 'linear' || savedYScale === 'logarithmic') this.densityYScale = savedYScale;
       const savedSpendRule = localStorage.getItem('northrunway_spending_rule_v1');
       if (savedSpendRule === 'auto' || savedSpendRule === 'guyton_klinger' || savedSpendRule === 'crash_trim_10' || savedSpendRule === 'rigid') {
         this.spendingRuleOverride = savedSpendRule;
@@ -1600,7 +1602,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             annualIncome: Math.max(0, Number(String(this.inputData?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0),
             triggerBalance: ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(this.inputData?.backToWorkCrashPct) || 20)) / 100),
             startAge: curAge,
-            untilRecovery: Boolean(this.inputData?.backToWorkUntilRecovery)
+            untilRecovery: true
           }
         : undefined,
       historicalWindow: this.historicalWindow,
@@ -1929,6 +1931,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   toggleDensityScale(): void {
     this.densityYScale = this.densityYScale === 'linear' ? 'logarithmic' : 'linear';
+    try { localStorage.setItem('northrunway_density_y_scale_v1', this.densityYScale); } catch {}
     this.saveRlSettings();
     this.renderBurndownChart();
   }
