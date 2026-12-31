@@ -103,20 +103,34 @@ app-root {
   color: var(--nr-text) !important;
   border-radius: var(--nr-input-radius) !important;
 }
-:root[data-theme] .group-title,
+:root[data-theme] .group-title {
+  color: var(--nr-text) !important;
+  border-left-color: var(--nr-accent) !important;
+  border-bottom-color: var(--nr-border) !important;
+}
 :root[data-theme] .usb-kicker,
 :root[data-theme] .ssb-title {
   color: var(--nr-accent) !important;
 }
-:root[data-theme] .segmented-control { padding: 3px !important; }
-:root[data-theme] .segmented-control .segment-btn { border-radius: max(2px, calc(var(--nr-input-radius) - 3px)) !important; }
+:root[data-theme] .segmented-control,
+:root[data-theme] .spend-mode-toggle {
+  padding: 3px !important;
+  border-radius: var(--nr-input-radius) !important;
+}
+:root[data-theme] .segmented-control .segment-btn,
+:root[data-theme] .spend-mode-toggle .smt-btn {
+  border-radius: max(2px, calc(var(--nr-input-radius) - 3px)) !important;
+}
 :root[data-theme] .segment-btn.active,
 :root[data-theme] .mini-tab.active,
 :root[data-theme] .smt-btn.active {
   background: var(--nr-accent) !important;
   border-color: var(--nr-accent) !important;
-  border-radius: var(--nr-input-radius) !important;
   color: #0b0a09 !important;
+}
+:root[data-theme] .segmented-control .segment-btn.active,
+:root[data-theme] .spend-mode-toggle .smt-btn.active {
+  border-radius: max(2px, calc(var(--nr-input-radius) - 3px)) !important;
 }
 :root[data-theme="paper"] .segment-btn.active,
 :root[data-theme="paper"] .mini-tab.active,
@@ -251,7 +265,6 @@ app-root {
 /* === NORDIC FROST FULL RELIC CLEANUP === */
 :root[data-theme="nord"] .spend-mode-toggle,
 :root[data-theme="nord"] .safety-pct-wrap,
-:root[data-theme="nord"] .spend-pct-box,
 :root[data-theme="nord"] .holdings-bar-track,
 :root[data-theme="nord"] .mc-view-pills,
 :root[data-theme="nord"] .view-toggle,
