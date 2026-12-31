@@ -2884,6 +2884,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       taxes: fmt(s.taxes[i]),
       total: fmt(total)
     };
+    this.updateHoveredYearReadout(i);
   }
 
   private renderAnnualUseChart(): void {
@@ -2999,7 +3000,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           y: {
             stacked: true,
             beginAtZero: true,
-            title: { display: true, text: this.dollarMode === 'real' ? "Today's $" : 'Future $', color: '#bababa' },
+            title: { display: false, text: this.dollarMode === 'real' ? "Today's $" : 'Future $', color: '#bababa' },
             ticks: {
               color: '#a3a09a',
               callback: (val: any) => {
