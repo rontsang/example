@@ -1105,19 +1105,36 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       data: {
         labels,
         datasets: [
-          { label: 'TFSA', data: tfsa, borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.45)', fill: true, tension: 0.25, pointRadius: 0, borderWidth: 1.5 },
-          { label: 'RRSP', data: rrsp, borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.45)', fill: true, tension: 0.25, pointRadius: 0, borderWidth: 1.5 },
-          { label: 'Non-Reg', data: marg, borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.45)', fill: true, tension: 0.25, pointRadius: 0, borderWidth: 1.5 }
+          { label: 'TFSA', data: tfsa, borderColor: '#3b82f6', backgroundColor: '#3b82f6', fill: false, tension: 0.22, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 },
+          { label: 'RRSP', data: rrsp, borderColor: '#8b5cf6', backgroundColor: '#8b5cf6', fill: false, tension: 0.22, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 },
+          { label: 'Non-Reg', data: marg, borderColor: '#10b981', backgroundColor: '#10b981', fill: false, tension: 0.22, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2.2 }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'top', labels: { color: '#d8dee9', boxWidth: 12, font: { size: 11.5 } } } },
+        plugins: {
+          title: {
+            display: true,
+            color: '#ffffff',
+            text: 'Account Balances Over Time (Drain vs Growth)',
+            font: { size: 12 }
+          },
+          legend: { position: 'top', labels: { color: '#d8dee9', boxWidth: 12, padding: 10, font: { size: 11.5 } } },
+          tooltip: {
+            callbacks: {
+              label: (ctx: any) => {
+                const n = Number(ctx.parsed?.y ?? 0);
+                const val = n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
+                return ' ' + ctx.dataset.label + ': ' + val;
+              }
+            }
+          }
+        },
         scales: {
-          x: { ticks: { color: '#a3a09a', maxTicksLimit: 10 }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } },
-          y: { stacked: true, beginAtZero: true, ticks: { color: '#a3a09a', callback: (v: any) => { const n = Number(v); return n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$0'; } }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } }
+          x: { ticks: { color: '#a3a09a', maxTicksLimit: 12 }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } },
+          y: { stacked: false, beginAtZero: true, ticks: { color: '#a3a09a', callback: (v: any) => { const n = Number(v); return n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$0'; } }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } }
         }
       }
     });
@@ -1794,6 +1811,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (tab === 'networth') {
         if (this.burndownChart) this.burndownChart.resize();
         else this.renderBurndownChart();
+      } else if (tab === 'burndown') {
+        if (this.accountBurndownChart) this.accountBurndownChart.resize();
+        else this.renderAccountBurndownChart();
       } else {
         if (this.annualUseChart) this.annualUseChart.resize();
         else this.renderAnnualUseChart();
@@ -3026,6 +3046,28 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       },
       plugins: [{
         id: 'annualMilestoneMarkers',
+        beforeDatasetsDraw: (chart: any) => {
+          const active = chart.tooltip?.dataPoints?.length
+            ? chart.tooltip.dataPoints[0]?.dataIndex
+            : chart.getActiveElements?.()?.[0]?.index;
+          if (active == null || active < 0) return;
+          const xScale = chart.scales?.x;
+          const area = chart.chartArea;
+          if (!xScale || !area || !ages.length) return;
+          const cx = xScale.getPixelForValue(active);
+          let step = ages.length > 1 ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0)) : (area.right - area.left);
+          if (!Number.isFinite(step) || step <= 0) step = 12;
+          const left = Math.max(area.left, cx - step / 2);
+          const right = Math.min(area.right, cx + step / 2);
+          const c = chart.ctx;
+          c.save();
+          c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          c.fillRect(left, area.top, Math.max(1, right - left), area.bottom - area.top);
+          c.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+          c.lineWidth = 1;
+          c.strokeRect(left + 0.5, area.top + 0.5, Math.max(0, right - left - 1), area.bottom - area.top - 1);
+          c.restore();
+        },
         afterDatasetsDraw: (chart: any) => {
           const xScale = chart.scales?.x;
           const area = chart.chartArea;
