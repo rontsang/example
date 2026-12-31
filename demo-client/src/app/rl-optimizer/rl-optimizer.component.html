@@ -42,9 +42,28 @@
           </div>
           <div class="ov-title">{{ fmtShort(liveLegacyVal !== null ? liveLegacyVal : fmtDollars(legacyResult.bestPlan.p50CombinedLegacy, legacyResult.horizonYears)) }}</div>
         </div>
+
+        <div class="overview-card" title="Estimated lifetime taxes saved vs average random withdrawal strategy">
+          <div class="ov-top">
+            <span class="ov-kicker">TAXES SAVED (VS RANDOM)</span>
+          </div>
+          <div class="ov-title" [style.color]="(taxesSavedVsRandom ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ taxesSavedFormatted }}</div>
+        </div>
+
+        <div class="overview-card" title="Annualized portfolio volatility reduced vs 100%-equity baseline (19.0%/yr)">
+          <div class="ov-top">
+            <span class="ov-kicker">VOLATILITY REDUCED</span>
+          </div>
+          <div class="ov-title" style="color:#88c0d0;">{{ volatilityReducedPct }}%</div>
+        </div>
+      </div>
+      <!-- Two Full-Height Output Tabs -->
+      <div class="output-tab-bar" role="tablist" aria-label="Output view">
+        <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
+        <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
       </div>
       <!-- Hero Burndown Density Chart -->
-      <div class="chart-box hero-chart-box">
+      <div class="chart-box hero-chart-box output-tab-card" [style.display]="outputTab === 'networth' ? 'flex' : 'none'">
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
             &#9679; Computing case {{ mcRefiningCount }}
@@ -87,9 +106,6 @@
             </div>
           </div>
         </div>
-        <div class="canvas-holder">
-          <canvas id="RlBurndownChart"></canvas>
-        </div>
         <div class="chart-readout-strip" *ngIf="hoveredYearReadout">
           <div class="bell-header bell-header-centered">
             <span class="bell-year-age">{{ hoveredYearCalendar }} &nbsp; AGE {{ hoveredYearReadout.age }}</span>
@@ -128,13 +144,16 @@
             </g>
           </svg>
         </div>
+        <div class="canvas-holder">
+          <canvas id="RlBurndownChart"></canvas>
+        </div>
       </div>
       <!-- Optimized Allocation and Withdrawal Plan -->
-      <div class="chart-box" style="height: auto; max-height: none; overflow: visible;">
+      <div class="chart-box alloc-tab-card output-tab-card" [style.display]="outputTab === 'allocation' ? 'flex' : 'none'">
         <div class="chart-toolbar">
           <span>Optimized Allocation and Withdrawal Plan</span>
         </div>
-        <div class="canvas-holder" style="height: 300px; flex: 0 0 300px;">
+        <div class="canvas-holder alloc-canvas-holder">
           <canvas id="RlAnnualUseChart"></canvas>
         </div>
         <div class="chart-readout-strip" *ngIf="hoveredAnnualReadout" style="height: auto; min-height: 54px;">
