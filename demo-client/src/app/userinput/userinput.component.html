@@ -119,11 +119,11 @@
           <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()">
         </label>
       </div>
-      <div class="segmented-control spend-rule-control">
-        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'auto'" (click)="setSpendingRule('auto')">Auto</button>
-        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'guyton_klinger'" (click)="setSpendingRule('guyton_klinger')">G-K</button>
-        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'crash_trim_10'" (click)="setSpendingRule('crash_trim_10')">-10%</button>
-        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'rigid'" (click)="setSpendingRule('rigid')">Rigid</button>
+      <div class="segmented-control spend-rule-control" *ngIf="spendMode === 'amount'">
+        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'auto'" (click)="setSpendingRule('auto')" title="Optimizer tests all spending rules and picks the best">Auto</button>
+        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'guyton_klinger'" (click)="setSpendingRule('guyton_klinger')" title="Guyton-Klinger guardrails: raise in booms (up to 2×), trim/freeze in bears">G-K</button>
+        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'crash_trim_10'" (click)="setSpendingRule('crash_trim_10')" title="Cut spending by 10% in years where market drops more than 10%">-10%</button>
+        <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'rigid'" (click)="setSpendingRule('rigid')" title="Fixed inflation-adjusted dollars every year">Rigid</button>
       </div>
     </div>
     </div>
@@ -383,8 +383,7 @@
           <input type="checkbox" formControlName="enableSpendingSmile" class="safety-checkbox">
           <span>Spending smile (65+)</span>
         </label>
-        <button type="button" class="add-rule-btn" (click)="addLifeEvent()">+ Event</button>
-    </div>
+      </div>
 
       <label class="safety-checkbox-label" style="margin-top:2px;">
         <input type="checkbox" formControlName="enableDividendStability" class="safety-checkbox">
@@ -439,6 +438,7 @@
         <input type="number" [(ngModel)]="ev.annualAmount" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" step="1000" title="+ savings/inheritance, - expense" class="safety-input event-amt-input">
         <button type="button" class="remove-rule-btn" (click)="removeLifeEvent(i)" title="Remove event" aria-label="Remove event">×</button>
       </div>
+      <button type="button" class="income-add-row-btn" (click)="addLifeEvent()">+ Add event</button>
     </div>
     </div>
   </div>
