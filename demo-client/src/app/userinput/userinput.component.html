@@ -112,9 +112,10 @@
       <div class="spend-pct-options" *ngIf="spendMode === 'pct'">
         <div class="spo-group">
           <label class="spo-toggle">
-            <input type="checkbox" class="safety-checkbox" [(ngModel)]="spendLimitsEnabled" [ngModelOptions]="{standalone: true}" (change)="onSpendLimitsEnabledChange()">
             <span class="spo-title">Limits</span>
             <span class="spo-badge" *ngIf="!spendLimitsEnabled">Off</span>
+            <input type="checkbox" class="spo-switch-input" [(ngModel)]="spendLimitsEnabled" [ngModelOptions]="{standalone: true}" (change)="onSpendLimitsEnabledChange()">
+            <span class="spo-switch"><span class="spo-switch-thumb"></span></span>
           </label>
           <div class="spend-minmax-row" *ngIf="spendLimitsEnabled">
             <label class="spend-bound-inline">
@@ -129,9 +130,10 @@
         </div>
         <div class="spo-group">
           <label class="spo-toggle" title="Deviates from your base % in bad and good market years">
-            <input type="checkbox" class="safety-checkbox" [(ngModel)]="spendDynamicPct" [ngModelOptions]="{standalone: true}" (change)="onSpendDynamicPctChange()">
             <span class="spo-title">Dynamic %</span>
             <span class="spo-badge active" *ngIf="spendDynamicPct">{{ spendDynamicLowPct }}%?{{ spendDynamicHighPct }}%</span>
+            <input type="checkbox" class="spo-switch-input" [(ngModel)]="spendDynamicPct" [ngModelOptions]="{standalone: true}" (change)="onSpendDynamicPctChange()">
+            <span class="spo-switch"><span class="spo-switch-thumb"></span></span>
           </label>
           <div class="spo-slider-wrap" *ngIf="spendDynamicPct">
             <div class="spo-slider-head">

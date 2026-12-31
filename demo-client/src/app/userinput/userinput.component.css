@@ -1398,3 +1398,38 @@ form label.safety-checkbox-label {
   font-family: 'Roboto Mono', monospace;
   font-size: 11px;
 }
+
+
+.spo-switch-input {
+  display: none;
+}
+.spo-switch {
+  margin-left: auto;
+  width: 30px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  position: relative;
+  flex-shrink: 0;
+  transition: background-color 0.18s ease;
+}
+.spo-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #eceff4;
+  transition: transform 0.18s ease;
+}
+.spo-switch-input:checked + .spo-switch {
+  background: #88c0d0;
+}
+.spo-switch-input:checked + .spo-switch .spo-switch-thumb {
+  transform: translateX(14px);
+  background: #0f172a;
+}
+.spo-badge {
+  margin-left: 6px !important;
+}
