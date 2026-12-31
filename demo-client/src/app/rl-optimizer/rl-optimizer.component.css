@@ -1654,20 +1654,68 @@
 }
 
 .card-inline-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  background: #232834;
-  border: 1px solid #3d4658;
-  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #3d4658;
+  border-radius: 0;
   width: 100%;
   box-sizing: border-box;
   margin-bottom: 10px;
   flex-shrink: 0;
 }
+.card-inline-tabs .output-tab-btn {
+  flex: 0 0 auto;
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  padding: 6px 2px 10px 2px;
+  margin-bottom: -1px;
+  color: #9aa5b8;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.card-inline-tabs .output-tab-btn:hover {
+  color: #eceff4;
+  background: transparent !important;
+}
+.card-inline-tabs .output-tab-btn.active {
+  color: #eceff4 !important;
+  font-weight: 700;
+  background: transparent !important;
+  border-bottom-color: #88c0d0 !important;
+}
 @media (min-width: 1025px) {
   .chart-box.output-tab-card {
     height: calc(100vh - 196px) !important;
   }
+}
+
+
+/* Center-aligned KPI tiles */
+.overview-grid.compact-kpis .overview-card {
+  position: relative !important;
+  text-align: center !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+.overview-grid.compact-kpis .ov-top {
+  justify-content: center !important;
+  width: 100%;
+}
+.overview-grid.compact-kpis .ov-mini-link {
+  position: absolute !important;
+  top: 8px;
+  right: 10px;
+}
+.overview-grid.compact-kpis .ov-title {
+  text-align: center !important;
+  width: 100%;
 }
