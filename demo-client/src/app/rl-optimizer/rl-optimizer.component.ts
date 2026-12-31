@@ -243,37 +243,30 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         color: m.color
       };
     });
-    // Keep labelX tightly aligned with dotX, centering any spread group around its dot centroid
+    // Keep every label locked straight under its dot; only push colliding labels apart (no global recenter)
     const minGap = rawMarkers.length >= 7 ? 56 : 62;
     const maxLabelX = 606;
     const minLabelX = 34;
-    const origCentroid = rawMarkers.length ? rawMarkers.reduce((s, m) => s + m.dotX, 0) / rawMarkers.length : 0;
     for (let i = 1; i < rawMarkers.length; i++) {
       if (rawMarkers[i].labelX - rawMarkers[i - 1].labelX < minGap) {
         rawMarkers[i].labelX = +(rawMarkers[i - 1].labelX + minGap).toFixed(1);
       }
     }
-    if (rawMarkers.length) {
-      const newCentroid = rawMarkers.reduce((s, m) => s + m.labelX, 0) / rawMarkers.length;
-      const recenter = origCentroid - newCentroid;
-      for (const m of rawMarkers) m.labelX = +(m.labelX + recenter).toFixed(1);
-    }
-    if (rawMarkers.length && rawMarkers[0].labelX < minLabelX) {
-      const shift = minLabelX - rawMarkers[0].labelX;
-      for (const m of rawMarkers) m.labelX = +(m.labelX + shift).toFixed(1);
-    }
     if (rawMarkers.length && rawMarkers[rawMarkers.length - 1].labelX > maxLabelX) {
-      const shift = rawMarkers[rawMarkers.length - 1].labelX - maxLabelX;
-      for (const m of rawMarkers) m.labelX = +(m.labelX - shift).toFixed(1);
-    }
-    for (let i = rawMarkers.length - 2; i >= 0; i--) {
-      if (rawMarkers[i + 1].labelX - rawMarkers[i].labelX < minGap) {
-        rawMarkers[i].labelX = +(rawMarkers[i + 1].labelX - minGap).toFixed(1);
+      rawMarkers[rawMarkers.length - 1].labelX = maxLabelX;
+      for (let i = rawMarkers.length - 2; i >= 0; i--) {
+        if (rawMarkers[i + 1].labelX - rawMarkers[i].labelX < minGap) {
+          rawMarkers[i].labelX = +(rawMarkers[i + 1].labelX - minGap).toFixed(1);
+        }
       }
     }
     if (rawMarkers.length && rawMarkers[0].labelX < minLabelX) {
-      const shift = minLabelX - rawMarkers[0].labelX;
-      for (const m of rawMarkers) m.labelX = +(m.labelX + shift).toFixed(1);
+      rawMarkers[0].labelX = minLabelX;
+      for (let i = 1; i < rawMarkers.length; i++) {
+        if (rawMarkers[i].labelX - rawMarkers[i - 1].labelX < minGap) {
+          rawMarkers[i].labelX = +(rawMarkers[i - 1].labelX + minGap).toFixed(1);
+        }
+      }
     }
     this.bellCurveMarkers = rawMarkers;
   }
