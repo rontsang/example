@@ -362,8 +362,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         rule: this.spendingRuleOverride,
         sVal: this.safetySliderVal,
         sAct: this.safetySliderActive,
-        scen: this.selectedPathScenario,
-        etf: [this.tfsaEtf, this.rrspEtf, this.margEtf]
+        scen: this.selectedPathScenario
       });
       let h = 5381;
       for (let i = 0; i < payload.length; i++) {
