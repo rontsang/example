@@ -85,9 +85,20 @@ export class UserInputComponent implements OnInit, OnDestroy {
   spendPctOfNetWorth: number = 4.0;
   spendMinAmount: number = 50000;
   spendMaxAmount: number = 250000;
+  spendLimitsEnabled: boolean = true;
   spendDynamicPct: boolean = false;
-  get spendDynamicLowPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * 0.70).toFixed(1); }
-  get spendDynamicHighPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * 1.25).toFixed(1); }
+  spendDynamicAggro: number = 25;
+  get spendDynamicLowPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * (1 - this.spendDynamicAggro / 100)).toFixed(1); }
+  get spendDynamicHighPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * (1 + this.spendDynamicAggro / 100)).toFixed(1); }
+  onSpendLimitsEnabledChange(): void {
+    try { localStorage.setItem('northrunway_spend_limits_enabled_v1', this.spendLimitsEnabled ? '1' : '0'); } catch {}
+    this.emitCombinedInputData();
+  }
+  onSpendDynamicAggroChange(): void {
+    this.spendDynamicAggro = Math.max(5, Math.min(50, Math.round(Number(this.spendDynamicAggro) || 25)));
+    try { localStorage.setItem('northrunway_spend_dynamic_aggro_v1', String(this.spendDynamicAggro)); } catch {}
+    this.emitCombinedInputData();
+  }
   onSpendDynamicPctChange(): void {
     try { localStorage.setItem('northrunway_spend_dynamic_pct_v1', this.spendDynamicPct ? '1' : '0'); } catch {}
     this.emitCombinedInputData();
@@ -284,7 +295,9 @@ export class UserInputComponent implements OnInit, OnDestroy {
       spendPctOfNetWorth: this.spendPctOfNetWorth,
       spendMinAmount: this.spendMinAmount,
       spendMaxAmount: this.spendMaxAmount,
+      spendLimitsEnabled: this.spendLimitsEnabled,
       spendDynamicPct: this.spendDynamicPct,
+      spendDynamicAggro: this.spendDynamicAggro,
       spendingRuleOverride: this.spendingRuleOverride,
       extraSafetyRules: this.extraSafetyRules.map(r => ({
         amount: Number(r.amount) || 0,
@@ -496,6 +509,10 @@ export class UserInputComponent implements OnInit, OnDestroy {
     try {
       const savedMode = localStorage.getItem('northrunway_spend_mode_v1');
       if (savedMode === 'amount' || savedMode === 'pct') this.spendMode = savedMode;
+      const savedLim = localStorage.getItem('northrunway_spend_limits_enabled_v1');
+      if (savedLim === '1' || savedLim === '0') this.spendLimitsEnabled = savedLim === '1';
+      const savedAgg = Number(localStorage.getItem('northrunway_spend_dynamic_aggro_v1'));
+      if (savedAgg >= 5 && savedAgg <= 50) this.spendDynamicAggro = Math.round(savedAgg);
       const savedDyn = localStorage.getItem('northrunway_spend_dynamic_pct_v1');
       if (savedDyn === '1' || savedDyn === '0') this.spendDynamicPct = savedDyn === '1';
       const savedPct = Number(localStorage.getItem('northrunway_spend_pct_v1'));

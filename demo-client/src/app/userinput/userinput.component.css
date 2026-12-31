@@ -1336,3 +1336,65 @@ form label.safety-checkbox-label {
   text-align: right;
   height: 34px;
 }
+
+
+.spend-pct-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+.spo-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.spo-toggle {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 8px;
+  margin: 0 !important;
+  cursor: pointer;
+  width: 100%;
+}
+.spo-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e4e1db;
+}
+.spo-badge {
+  margin-left: auto;
+  font-family: 'Roboto Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8f8c85;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.spo-badge.active {
+  color: #88c0d0;
+  background: rgba(136, 192, 208, 0.14);
+}
+.spo-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.spo-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: #8f8c85;
+}
+.spo-slider-head strong {
+  color: #eceff4;
+  font-family: 'Roboto Mono', monospace;
+  font-size: 11px;
+}
