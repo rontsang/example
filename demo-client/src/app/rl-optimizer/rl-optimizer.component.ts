@@ -2093,8 +2093,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         if (this.burndownChart) this.burndownChart.resize();
         else this.renderBurndownChart();
       } else if (tab === 'burndown') {
-        if (this.accountBurndownChart) this.accountBurndownChart.resize();
-        else this.renderAccountBurndownChart();
+        requestAnimationFrame(() => {
+          if (this.accountBurndownChart) {
+            this.accountBurndownChart.resize();
+            this.accountBurndownChart.update('none');
+          } else {
+            this.renderAccountBurndownChart();
+          }
+        });
       } else {
         if (this.annualUseChart) this.annualUseChart.resize();
         else this.renderAnnualUseChart();

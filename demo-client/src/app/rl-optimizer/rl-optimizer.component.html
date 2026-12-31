@@ -180,7 +180,7 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
         </div>
-        <div class="canvas-holder" style="flex:1 1 0; min-height:280px; position:relative;">
+        <div class="canvas-holder burndown-canvas-holder">
           <canvas id="RlAccountBurndownChart"></canvas>
         </div>
       </div>
