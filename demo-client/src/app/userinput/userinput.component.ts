@@ -88,8 +88,34 @@ export class UserInputComponent implements OnInit, OnDestroy {
   spendingRuleOverride: 'auto' | 'guyton_klinger' | 'crash_trim_10' | 'rigid' = 'auto';
   incomeNotes: string = '';
   showIncomeNotes: boolean = false;
+  incomeStreams: { label: string; amount: number }[] = [];
   collapsedCards: Record<string, boolean> = {};
   private isOptimizerView = true;
+
+  get incomeStreamsTotal(): number {
+    return this.incomeStreams.reduce((sum, s) => sum + Math.max(0, Number(s.amount) || 0), 0);
+  }
+
+  addIncomeStream(): void {
+    this.incomeStreams = [...this.incomeStreams, { label: '', amount: 0 }];
+    this.onIncomeStreamsChange();
+  }
+
+  removeIncomeStream(idx: number): void {
+    this.incomeStreams = this.incomeStreams.filter((_, i) => i !== idx);
+    if (!this.incomeStreams.length) {
+      this.incomeStreams = [{ label: 'Base Income', amount: 0 }];
+    }
+    this.onIncomeStreamsChange();
+  }
+
+  onIncomeStreamsChange(): void {
+    try {
+      localStorage.setItem('northrunway_income_streams_v1', JSON.stringify(this.incomeStreams));
+    } catch {}
+    const total = Math.round(this.incomeStreamsTotal);
+    this.userForm.patchValue({ income: total });
+  }
 
   toggleCard(key: string): void {
     this.collapsedCards[key] = !this.collapsedCards[key];
@@ -387,6 +413,23 @@ export class UserInputComponent implements OnInit, OnDestroy {
       }
     });
 
+    try {
+      const savedStreams = localStorage.getItem('northrunway_income_streams_v1');
+      if (savedStreams) {
+        const parsed = JSON.parse(savedStreams);
+        if (Array.isArray(parsed) && parsed.length) {
+          this.incomeStreams = parsed.map((x: any) => ({
+            label: String(x?.label ?? ''),
+            amount: Number(x?.amount) || 0
+          }));
+          this.userForm.patchValue({ income: Math.round(this.incomeStreamsTotal) });
+        }
+      }
+      if (!this.incomeStreams.length) {
+        const curInc = Number(String(this.userForm.get('income')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0;
+        this.incomeStreams = [{ label: 'Base Income', amount: curInc }];
+      }
+    } catch {}
     try {
       const savedNotes = localStorage.getItem('northrunway_income_notes_v1');
       if (savedNotes !== null) {
