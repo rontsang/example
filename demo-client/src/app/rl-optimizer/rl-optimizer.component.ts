@@ -2386,9 +2386,16 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const activeTailLine = p50Line.map((m, i) => computeTailVal(m, q10[i] ?? m, q025[i] ?? q10[i] ?? m));
       const minActiveTail = Math.min(...activeTailLine.filter(v => Number.isFinite(v) && v > 0));
       const floorForScale = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
-      const dynamicLogMin = Number.isFinite(minActiveTail) && minActiveTail < (floorForScale > 0 ? floorForScale : 500_000)
-        ? Math.max(50_000, Math.floor((minActiveTail * 0.78) / 50_000) * 50_000)
-        : Math.max(100_000, Math.min(500_000, floorForScale > 0 ? Math.floor((floorForScale * 0.75) / 50_000) * 50_000 : 500_000));
+      const usefulLows: number[] = [];
+      if (Number.isFinite(minActiveTail) && minActiveTail > 0) usefulLows.push(minActiveTail);
+      if (floorForScale > 0) usefulLows.push(floorForScale);
+      const lowestUseful = usefulLows.length ? Math.min(...usefulLows) : 0;
+      const dynamicLogMin = lowestUseful > 0
+        ? Math.max(50_000, Math.floor((lowestUseful * 0.85) / 50_000) * 50_000)
+        : 100_000;
+      const dynamicLinMin = lowestUseful >= 250_000
+        ? Math.max(0, Math.floor((lowestUseful * 0.82) / 100_000) * 100_000)
+        : 0;
       const clampBand = (arr: number[]) =>
         effectiveScale === 'logarithmic' ? arr.map(v => Math.max(dynamicLogMin, v)) : arr;
 
@@ -2618,8 +2625,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 axis.width = Math.max(axis.width, 122);
               },
               border: { color: 'rgba(255, 255, 255, 0.06)' },
-              beginAtZero: effectiveScale === 'linear',
-              min: effectiveScale === 'logarithmic' ? dynamicLogMin : 0,
+              beginAtZero: effectiveScale === 'linear' && dynamicLinMin === 0,
+              min: effectiveScale === 'logarithmic' ? dynamicLogMin : dynamicLinMin,
               max: effectiveScale === 'linear' ? yMaxCap : undefined,
               title: {
                 display: false,
@@ -2658,7 +2665,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                   if (showFloorLine && floorAmt > 0) refVals.push(floorAmt);
                   if (Number.isFinite(lowestDrawdownVal) && lowestDrawdownVal > 0) refVals.push(lowestDrawdownVal);
                   if (refVals.some(rv => Math.abs(n - rv) <= rv * 0.03)) return '';
-                  if (effectiveScale === 'logarithmic') {
+                  if (effectiveScale === 'logarithmic' && dynamicLogMin <= 50_000) {
                     const cleanTicks = [500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
                     if (!cleanTicks.some(t => Math.abs(n - t) <= t * 0.02)) return '';
                   }
