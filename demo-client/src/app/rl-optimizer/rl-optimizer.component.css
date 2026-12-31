@@ -975,7 +975,7 @@
 /* Tab 1: Compact Overview Headline Cards (keeps graph in view above the fold) */
 .overview-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1539,4 +1539,78 @@
   left: 0;
   right: 0;
   height: 10px;
+}
+
+/* Two Full-Height Output Tabs */
+.output-tab-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #232834;
+  border: 1px solid #3d4658;
+  border-radius: 9px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.output-tab-btn {
+  border: none;
+  background: transparent;
+  color: #aeb7c6;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.output-tab-btn:hover {
+  color: #eceff4;
+  background: rgba(255, 255, 255, 0.05);
+}
+.output-tab-btn.active {
+  background: #88c0d0;
+  color: #1f2430;
+  font-weight: 700;
+}
+.chart-box.output-tab-card {
+  height: auto;
+  max-height: none;
+  min-height: calc(100vh - 220px);
+  flex-direction: column;
+  overflow: visible;
+  padding-bottom: 28px !important;
+  margin-bottom: 24px !important;
+}
+.chart-box.hero-chart-box.output-tab-card .canvas-holder {
+  flex: 1 1 380px;
+  height: auto;
+  min-height: 360px;
+  max-height: none;
+}
+.chart-box.alloc-tab-card .alloc-canvas-holder {
+  flex: 1 1 420px;
+  height: auto;
+  min-height: 380px;
+  max-height: none;
+}
+
+.overview-grid.compact-kpis {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 7px !important;
+  width: 100%;
+}
+.overview-grid.compact-kpis .overview-card {
+  min-width: 0 !important;
+  padding: 10px 10px !important;
+}
+.overview-grid.compact-kpis .ov-kicker {
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.overview-grid.compact-kpis .ov-title {
+  font-size: 19px;
 }

@@ -20,14 +20,14 @@
       <div class="overview-grid compact-kpis">
         <div class="overview-card" *ngIf="goalResult">
           <div class="ov-top">
-            <span class="ov-kicker">GOAL {{ fmtShort(goalResult.targetAmount) }} AT AGE {{ goalTargetAge }}</span>
+            <span class="ov-kicker">GOAL {{ fmtShort(goalResult.targetAmount) }} &#64; {{ goalTargetAge }}</span>
           </div>
           <div class="ov-title">{{ (liveGoalHitPct !== null ? liveGoalHitPct : goalResult.bestPlan.hitProbabilityPct) | number:'1.0-0' }}%</div>
         </div>
 
         <div class="overview-card clickable" (click)="setActiveSection('details')" title="Compare Models & Annual Table">
           <div class="ov-top">
-            <span class="ov-kicker">CHANCE OF GOING BROKE</span>
+            <span class="ov-kicker">GOING BROKE</span>
             <span class="ov-mini-link">&rarr;</span>
           </div>
           <div class="ov-title" [style.color]="(liveBrokePct !== null ? liveBrokePct : (1 - result.rlStats.successRate) * 100) <= 0.1 ? '#34d399' : '#f87171'">
@@ -45,7 +45,7 @@
 
         <div class="overview-card" title="Estimated lifetime taxes saved vs average random withdrawal strategy">
           <div class="ov-top">
-            <span class="ov-kicker">TAXES SAVED (VS RANDOM)</span>
+            <span class="ov-kicker">TAXES SAVED</span>
           </div>
           <div class="ov-title" [style.color]="(taxesSavedVsRandom ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ taxesSavedFormatted }}</div>
         </div>
