@@ -100,6 +100,7 @@ export interface PolicyStats {
   p90: number;
   successRate: number;
   avgLifetimeTaxes: number;
+  avgEndBalance?: number;
   lifespans: number[];
 }
 
@@ -708,7 +709,16 @@ export class RlOptimizerService {
       let life = 0;
       let taxes = 0;
       for (let y = 0; y < horizon; y++) {
-        const res = this.stepEnvironment(simState, ACTION_SIMPLEX[a], detRet);
+        const res = this.stepEnvironment(simState, ACTION_SIMPLEX[a], detRet, {
+          age: (config.currentAge ?? 35) + Math.max(0, config.maxYears - remYears) + y,
+          cumInflation: Math.pow(1 + (simState.inflationRate ?? 0.025), Math.max(0, config.maxYears - remYears) + y),
+          benefits: config.canadianBenefits,
+          enableSpendingSmile: config.enableSpendingSmile,
+          enableDividendStability: config.enableDividendStability !== false,
+          enableBuybackYield: config.enableBuybackYield !== false,
+          enableTailRiskShield: config.enableTailRiskShield !== false,
+          yearIndex: y
+        });
         life += res.survivedFraction;
         taxes += res.taxesPaid;
         if (res.depleted) break;
@@ -1179,9 +1189,30 @@ export class RlOptimizerService {
     const startAge = config.currentAge ?? 35;
     const steps: YearlyUseStep[] = [];
 
+    const initCashWedge = (() => {
+      if (config.enableTailRiskShield === false) return undefined;
+      const target = 2.0 * Math.max(0, state.postTaxAmountNeededPerYear - state.income);
+      let bal = 0;
+      const m = state.accounts[2];
+      if (m.getTotalValue() > 0 && target > 0) {
+        const take = Math.min(m.getTotalValue() * 0.45, target);
+        const cgR = m.capitalGainsAmount / Math.max(1, m.getTotalValue());
+        m.capitalGainsAmount = Math.max(0, m.capitalGainsAmount - take * cgR);
+        m.principalAmount = Math.max(0, m.principalAmount - take * (1 - cgR));
+        bal += take;
+      }
+      const rem = target - bal;
+      const r = state.accounts[1];
+      if (rem > 0 && r.principalAmount > 0) {
+        const take = Math.min(r.principalAmount * 0.35, rem);
+        r.principalAmount -= take;
+        bal += take;
+      }
+      return { balance: bal };
+    })();
     const initTfsa = state.accounts[0].getTotalValue();
     const initRrsp = state.accounts[1].getTotalValue();
-    const initMarg = state.accounts[2].getTotalValue();
+    const initMarg = state.accounts[2].getTotalValue() + (initCashWedge?.balance ?? 0);
     steps.push({
       year: 0,
       marketReturnPct: config.meanReturn * 100,
@@ -1258,6 +1289,7 @@ export class RlOptimizerService {
         enableBuybackYield: config.enableBuybackYield,
         enableTailRiskShield: config.enableTailRiskShield,
         yearIndex: year,
+        cashWedgeRef: initCashWedge,
         floorLockAmount: config.floorLockAmount,
         spendPctConfig: config.spendPctConfig,
         backToWorkConfig: config.backToWorkConfig
@@ -1270,7 +1302,7 @@ export class RlOptimizerService {
 
       const endTfsa = state.accounts[0].getTotalValue();
       const endRrsp = state.accounts[1].getTotalValue();
-      const endMarg = state.accounts[2].getTotalValue();
+      const endMarg = state.accounts[2].getTotalValue() + (initCashWedge?.balance ?? 0);
 
       steps.push({
         year: year + 1,
@@ -1698,6 +1730,7 @@ export class RlOptimizerService {
           const stepRes = this.stepEnvironment(state, ACTION_SIMPLEX[bestIdx], path[year], {
             age: (Number(form?.currentAge) || 35) + year,
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
+            benefits: config.canadianBenefits,
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
@@ -1750,6 +1783,7 @@ export class RlOptimizerService {
           const stepRes = this.stepEnvironment(state, ACTION_SIMPLEX[actIdx], path[year], {
             age: (Number(form?.currentAge) || 35) + year,
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
+            benefits: config.canadianBenefits,
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
@@ -1810,6 +1844,7 @@ export class RlOptimizerService {
           const stepRes = this.stepEnvironment(state, pct, path[year], {
             age: (Number(form?.currentAge) || 35) + year,
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
+            benefits: config.canadianBenefits,
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
@@ -1853,6 +1888,7 @@ export class RlOptimizerService {
           const stepRes = this.stepEnvironment(state, ACTION_SIMPLEX[randIdx], path[year], {
             age: (Number(form?.currentAge) || 35) + year,
             cumInflation: Math.pow(1 + (Number(form?.inflationRate) || 2.5) / 100, year),
+            benefits: config.canadianBenefits,
             lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
             enableSpendingSmile: !!form?.enableSpendingSmile,
             enableDividendStability: form?.enableDividendStability !== false,
@@ -1890,14 +1926,18 @@ export class RlOptimizerService {
       }
     }
 
-    const rlStats = this.computeStats('Stochastic RL (GPU Policy)', rlLifespans, rlTaxes, config.targetYears);
-    const mpcStats = this.computeStats('Dynamic MPC (Year-by-Year)', mpcLifespans, mpcTaxes, config.targetYears);
-    const deterministicStats = this.computeStats(
-      'Static Deterministic (Year-0)',
-      detLifespans,
-      detTaxes,
-      config.targetYears
-    );
+    const meanEnd = (all: number[][]) => all.length ? all.reduce((acc, row) => acc + (row[Math.min(config.maxYears, row.length - 1)] || 0), 0) / all.length : 0;
+    const rlStats = { ...this.computeStats('Stochastic RL (GPU Policy)', rlLifespans, rlTaxes, config.targetYears), avgEndBalance: meanEnd(rlAllSeries) };
+    const mpcStats = { ...this.computeStats('Dynamic MPC (Year-by-Year)', mpcLifespans, mpcTaxes, config.targetYears), avgEndBalance: meanEnd(mpcAllSeries) };
+    const deterministicStats = {
+      ...this.computeStats(
+        'Static Deterministic (Year-0)',
+        detLifespans,
+        detTaxes,
+        config.targetYears
+      ),
+      avgEndBalance: meanEnd(detAllSeries)
+    };
     const randomStats = this.computeStats('Random Baseline', randLifespans, randTaxes, config.targetYears);
 
     let tiesOrWinsVsDet = 0;

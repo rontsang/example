@@ -30,7 +30,8 @@ import {
 } from '../services/vanguard-etfs';
 import {
   CanadianBenefitsConfig,
-  DEFAULT_CANADIAN_BENEFITS
+  DEFAULT_CANADIAN_BENEFITS,
+  evaluateEstateAtDeath
 } from '../services/canadian-retirement-rules';
 import {
   CppOasOptimizationResult,
@@ -401,7 +402,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     medianSteps: any[];
   } | null = null;
   densityHorizonMode: 'target' | 'full' = 'target';
-  densityYScale: 'linear' | 'logarithmic' = 'linear';
+  densityYScale: 'linear' | 'logarithmic' = 'logarithmic';
   showSpaghettiPaths: boolean = false;
   selectedAnnualModel: 'rl' | 'mpc' | 'deterministic' = 'rl';
   randomSeed: number = 2026;
@@ -788,7 +789,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   get taxesSavedVsStatic(): number | null {
     if (!this.result?.deterministicStats || !this.result?.rlStats) return null;
     const detTax = Number(this.result.deterministicStats.avgLifetimeTaxes) || 0;
-    const optTax = Number(this.result.rlStats.avgLifetimeTaxes) || 0;
+    const activeStats = this.densityFocusModel === 'mpc' && this.result.mpcStats
+      ? this.result.mpcStats
+      : this.densityFocusModel === 'deterministic'
+        ? this.result.deterministicStats
+        : this.result.rlStats;
+    const optTax = Number(activeStats.avgLifetimeTaxes) || 0;
     const diff = detTax - optTax;
     if (this.dollarMode === 'real') {
       const midYrs = Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6);
@@ -829,17 +835,26 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     return sign + String.fromCharCode(36) + body;
   }
 
-  /** Effective lifetime tax-drag delta vs Static (detTax/(detTax+detEol) - rlTax/(rlTax+rlEol)), so larger portfolios are never falsely penalized. */
+  /** Effective lifetime tax-drag delta vs Static (mean-to-mean for the active strategy, so larger/skewed portfolios are never falsely penalized). */
   get taxEfficiencyVsStaticPct(): number | null {
     const cloud: any = this.result?.densityCloud;
-    if (!this.result?.deterministicStats || !this.result?.rlStats || !cloud?.detQuantiles?.p50?.length || !cloud?.rlQuantiles?.p50?.length) return null;
+    if (!this.result?.deterministicStats || !this.result?.rlStats) return null;
+    if (this.densityFocusModel === 'deterministic') return 0;
+    const activeStats = this.densityFocusModel === 'mpc' && this.result.mpcStats
+      ? this.result.mpcStats
+      : this.result.rlStats;
+    const activeQ = this.densityFocusModel === 'mpc' && cloud?.mpcQuantiles?.p50?.length
+      ? cloud.mpcQuantiles
+      : cloud?.rlQuantiles;
     const eolIdx = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
-    const atEol = (arr: number[]) => Number(arr[Math.min(eolIdx, arr.length - 1)]) || 0;
-    const rlTax = Number(this.result.rlStats.avgLifetimeTaxes) || 0;
+    const atEol = (arr: number[] | undefined) => (arr?.length ? Number(arr[Math.min(eolIdx, arr.length - 1)]) || 0 : 0);
+    const actTax = Number(activeStats.avgLifetimeTaxes) || 0;
     const detTax = Number(this.result.deterministicStats.avgLifetimeTaxes) || 0;
-    const rlTot = Math.max(1, rlTax + atEol(cloud.rlQuantiles.p50));
-    const detTot = Math.max(1, detTax + atEol(cloud.detQuantiles.p50));
-    return (detTax / detTot - rlTax / rlTot) * 100;
+    const actEnd = typeof activeStats.avgEndBalance === 'number' ? activeStats.avgEndBalance : atEol(activeQ?.p50);
+    const detEnd = typeof this.result.deterministicStats.avgEndBalance === 'number' ? this.result.deterministicStats.avgEndBalance : atEol(cloud?.detQuantiles?.p50);
+    const actTot = Math.max(1, actTax + actEnd);
+    const detTot = Math.max(1, detTax + detEnd);
+    return (detTax / detTot - actTax / actTot) * 100;
   }
 
   fmtTaxEffPct(v: number | null): string {
@@ -1016,10 +1031,47 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     else if (min10 > 1000) this.liveBrokePct = 2.5;
     else if (min50 > 1000) this.liveBrokePct = 10;
     else this.liveBrokePct = 50;
-    // ALWAYS use full end-of-life horizon (lifeExpectancy) for Legacy KPI — never zoomed MAX AGE!
+    // ALWAYS use full end-of-life horizon (lifeExpectancy) for Legacy KPI — after CRA terminal taxes at death!
     const eolIdx = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
     if (bands.p50.length > eolIdx) {
-      this.liveLegacyVal = bands.p50[eolIdx];
+      const grossP50 = Math.max(0, Number(bands.p50[eolIdx]) || 0);
+      const cloud: any = this.result?.densityCloud;
+      const acctQ = this.densityFocusModel === 'mpc'
+        ? cloud?.mpcAccountQuantiles
+        : this.densityFocusModel === 'deterministic'
+          ? cloud?.detAccountQuantiles
+          : cloud?.rlAccountQuantiles;
+      const atY = (arr: number[] | undefined) => (arr?.length ? Math.max(0, Number(arr[Math.min(eolIdx, arr.length - 1)]) || 0) : 0);
+      let endTfsa = 0, endRrsp = 0, endMarg = 0;
+      if (acctQ?.tfsa?.p50?.length && acctQ?.rrsp?.p50?.length && acctQ?.marg?.p50?.length) {
+        const rt = atY(acctQ.tfsa.p50), rr = atY(acctQ.rrsp.p50), rm = atY(acctQ.marg.p50);
+        const rSum = rt + rr + rm;
+        if (rSum > 1) {
+          const scale = grossP50 / rSum;
+          endTfsa = rt * scale; endRrsp = rr * scale; endMarg = rm * scale;
+        }
+      } else {
+        const it = Math.max(0, Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+        const ir = Math.max(0, Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+        const im = Math.max(0, Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+        const iSum = Math.max(1, it + ir + im);
+        endTfsa = grossP50 * (it / iSum); endRrsp = grossP50 * (ir / iSum); endMarg = grossP50 * (im / iSum);
+      }
+      const initMargTot = Math.max(1, Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+      const initMargCg = Math.max(0, Math.min(initMargTot, Number(String(this.inputData?.margAmountCapGains ?? 0).replace(/[^0-9.-]/g, '')) || 0));
+      // Estimate embedded gain fraction in ending Non-Reg balance (starts at user ratio, grows toward realized compounding)
+      const estCgRatio = Math.max(initMargCg / initMargTot, endMarg > initMargTot ? Math.min(0.85, (endMarg - (initMargTot - initMargCg)) / endMarg) : 0.25);
+      const endMargCg = endMarg * estCgRatio;
+      const endMargPrin = Math.max(0, endMarg - endMargCg);
+      const estate = evaluateEstateAtDeath({
+        endTfsa,
+        endRrsp,
+        endMargPrincipal: endMargPrin,
+        endMargCapGain: endMargCg,
+        province: String(this.inputData?.province || 'Ontario'),
+        charityRatioPct: Number(this.charityRatioPct) || 0
+      });
+      this.liveLegacyVal = Math.round(estate.totalCombinedLegacy);
     }
   }
 
@@ -1351,7 +1403,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         },
         scales: {
           x: { ticks: { color: '#a3a09a', maxTicksLimit: 12 }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } },
-          y: { stacked: false, beginAtZero: true, ticks: { color: '#a3a09a', callback: (v: any) => { const n = Number(v); return n >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$0'; } }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } }
+          y: { type: 'logarithmic', min: 10000, ticks: { color: '#a3a09a', autoSkip: true, maxTicksLimit: 8, callback: (v: any) => { const n = Number(v); if (![1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8].some(t => Math.abs(n - t) / t < 0.05)) return ''; return n >= 1e6 ? '$' + (n / 1e6).toFixed(n >= 1e7 ? 0 : 0) + 'M' : n >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$0'; } }, grid: { color: 'rgba(255,255,255,0.06)' }, border: { color: 'rgba(255,255,255,0.06)' } }
         }
       },
       plugins: [{
