@@ -57,6 +57,56 @@ form::-webkit-scrollbar {
   flex-shrink: 0;
 }
 
+.collapsible-header {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.collapsible-header:hover {
+  color: #ffffff;
+}
+
+.collapsible-header:focus-visible {
+  outline: 1px solid #60a5fa;
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.collapse-chevron {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 1;
+  color: #8f8c85;
+  transition: transform 0.18s ease, color 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.collapsible-header:hover .collapse-chevron {
+  color: #d4d1cb;
+}
+
+.collapse-chevron.collapsed {
+  transform: rotate(-90deg);
+}
+
+.input-group.is-collapsed {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.input-group.is-collapsed .group-title {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom-color: transparent;
+}
+
+.card-body.collapsed {
+  display: none;
+}
+
 /* Segmented Control (Single / Married) */
 .segmented-control {
   display: grid;

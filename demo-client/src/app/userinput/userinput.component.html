@@ -16,8 +16,12 @@
 
 <form [formGroup]="userForm" (ngSubmit)="onSubmit()">
   <!-- You Group -->
-  <div class="input-group you-group">
-    <h3 class="group-title">You</h3>
+  <div class="input-group you-group" [class.is-collapsed]="collapsedCards['you']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['you']" (click)="toggleCard('you')" (keydown.enter)="toggleCard('you')" (keydown.space)="$event.preventDefault(); toggleCard('you')">
+      <span>You</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['you']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['you']">
     <div class="segmented-control" role="group" aria-label="Marital status">
       <button type="button"
         class="segment-btn"
@@ -66,6 +70,18 @@
           (input)="onIncomeNotesChange()"
           placeholder="e.g. $15k part-time + $1.6k CWB + $1.4k OTB/GST..."></textarea>
       </div>
+    </div>
+    </div>
+  </div>
+
+  <!-- Spending Group (Annual Spend + Spending Rule combined) -->
+  <div class="input-group" [class.is-collapsed]="collapsedCards['spending']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['spending']" (click)="toggleCard('spending')" (keydown.enter)="toggleCard('spending')" (keydown.space)="$event.preventDefault(); toggleCard('spending')">
+      <span>Spending</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['spending']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['spending']">
+    <div class="row row-general-stack">
       <div class="col spend-col">
         <label for="amountPerYearNumber">
           Annual Spend
@@ -80,7 +96,7 @@
           <span class="spend-pct-unit">%</span>
         </div>
       </div>
-      <div class="spend-minmax-row" *ngIf="spendMode === 'pct'" style="display:flex; gap:8px; width:100%; margin-top:6px;">
+      <div class="spend-minmax-row" *ngIf="spendMode === 'pct'" style="display:flex; gap:8px; width:100%; margin-top:2px;">
         <label style="flex:1; display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:#9a9790;">
           Min
           <input type="number" min="0" step="1000" [(ngModel)]="spendMinAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
@@ -90,23 +106,23 @@
           <input type="number" min="0" step="1000" [(ngModel)]="spendMaxAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()" style="width:100%; height:34px; font-size:13.5px; padding:4px 8px;">
         </label>
       </div>
+      <div class="segmented-control" style="display:grid; grid-template-columns:repeat(4,1fr); gap:3px; width:100%; margin-top:4px;">
+        <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'auto'" (click)="setSpendingRule('auto')">Auto</button>
+        <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'guyton_klinger'" (click)="setSpendingRule('guyton_klinger')">G-K</button>
+        <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'crash_trim_10'" (click)="setSpendingRule('crash_trim_10')">-10%</button>
+        <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'rigid'" (click)="setSpendingRule('rigid')">Rigid</button>
+      </div>
     </div>
-  </div>
- 
-  <!-- Spending Rule Group -->
-  <div class="input-group">
-    <h3 class="group-title">Spending Rule</h3>
-    <div class="segmented-control" style="display:grid; grid-template-columns:repeat(4,1fr); gap:3px;">
-      <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'auto'" (click)="setSpendingRule('auto')">Auto</button>
-      <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'guyton_klinger'" (click)="setSpendingRule('guyton_klinger')">G-K</button>
-      <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'crash_trim_10'" (click)="setSpendingRule('crash_trim_10')">-10%</button>
-      <button type="button" class="segment-btn" style="font-size:11.5px; padding:6px 2px;" [class.active]="spendingRuleOverride === 'rigid'" (click)="setSpendingRule('rigid')">Rigid</button>
     </div>
   </div>
 
   <!-- Starting Balances Group -->
-  <div class="input-group">
-    <h3 class="group-title">Accounts</h3>
+  <div class="input-group" [class.is-collapsed]="collapsedCards['accounts']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['accounts']" (click)="toggleCard('accounts')" (keydown.enter)="toggleCard('accounts')" (keydown.space)="$event.preventDefault(); toggleCard('accounts')">
+      <span>Accounts</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['accounts']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['accounts']">
     
     <div class="starting-balances-grid">
       <div class="balance-item">
@@ -129,11 +145,16 @@
         <input appCurrencyFormat type="text" id="margAmountCapitalGainNumber" formControlName="margAmountCapitalGain">
       </div>
     </div>
+    </div>
   </div>
-  
+
   <!-- Assumptions Group (Deterministic mode only) -->
-  <div class="input-group annual-parameters-group" *ngIf="isDeterministicView">
-    <h3 class="group-title">Assumptions</h3>
+  <div class="input-group annual-parameters-group" *ngIf="isDeterministicView" [class.is-collapsed]="collapsedCards['assumptions']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['assumptions']" (click)="toggleCard('assumptions')" (keydown.enter)="toggleCard('assumptions')" (keydown.space)="$event.preventDefault(); toggleCard('assumptions')">
+      <span>Assumptions</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['assumptions']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['assumptions']">
   
     <div class="row row-assumptions-three">
       <div class="col" [class.disabled-opacity]="isAssetMixExpanded">
@@ -264,11 +285,16 @@
         <button type="button" class="mix-btn reset" (click)="resetMix()">Reset Allocations</button>
     </div>
     </div>
+    </div>
   </div>
- 
+
   <!-- Goals & Safety Floor Group -->
-  <div class="input-group">
-    <h3 class="group-title">Goals &amp; Safety Floor</h3>
+  <div class="input-group" [class.is-collapsed]="collapsedCards['goals']">
+    <h3 class="group-title collapsible-header" role="button" tabindex="0" [attr.aria-expanded]="!collapsedCards['goals']" (click)="toggleCard('goals')" (keydown.enter)="toggleCard('goals')" (keydown.space)="$event.preventDefault(); toggleCard('goals')">
+      <span>Goals &amp; Safety Floor</span>
+      <span class="collapse-chevron" [class.collapsed]="collapsedCards['goals']" aria-hidden="true">&#9662;</span>
+    </h3>
+    <div class="card-body" [class.collapsed]="collapsedCards['goals']">
     <div class="starting-balances-grid">
       <div class="balance-item">
         <label for="targetAmtInput">Target Amount ($)</label>
@@ -373,6 +399,7 @@
         <input type="number" [(ngModel)]="ev.annualAmount" [ngModelOptions]="{standalone: true}" (change)="onLifeEventsChange()" step="1000" title="+ savings/inheritance, - expense" class="safety-input event-amt-input">
         <button type="button" class="remove-rule-btn" (click)="removeLifeEvent(i)" title="Remove event" aria-label="Remove event">×</button>
       </div>
+    </div>
     </div>
   </div>
 

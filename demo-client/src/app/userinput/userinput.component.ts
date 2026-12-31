@@ -87,7 +87,15 @@ export class UserInputComponent implements OnInit, OnDestroy {
   spendingRuleOverride: 'auto' | 'guyton_klinger' | 'crash_trim_10' | 'rigid' = 'auto';
   incomeNotes: string = '';
   showIncomeNotes: boolean = false;
+  collapsedCards: Record<string, boolean> = {};
   private isOptimizerView = true;
+
+  toggleCard(key: string): void {
+    this.collapsedCards[key] = !this.collapsedCards[key];
+    try {
+      localStorage.setItem('northrunway_collapsed_cards_v1', JSON.stringify(this.collapsedCards));
+    } catch {}
+  }
 
   onIncomeNotesChange(): void {
     try {
@@ -390,6 +398,13 @@ export class UserInputComponent implements OnInit, OnDestroy {
       if (savedMode === 'amount' || savedMode === 'pct') this.spendMode = savedMode;
       const savedPct = Number(localStorage.getItem('northrunway_spend_pct_v1'));
       if (savedPct > 0 && savedPct <= 25) this.spendPctOfNetWorth = savedPct;
+    } catch {}
+    try {
+      const savedCollapsed = localStorage.getItem('northrunway_collapsed_cards_v1');
+      if (savedCollapsed) {
+        const parsed = JSON.parse(savedCollapsed);
+        if (parsed && typeof parsed === 'object') this.collapsedCards = parsed;
+      }
     } catch {}
     try {
       const savedEvents = localStorage.getItem('northrunway_life_events_v1');
