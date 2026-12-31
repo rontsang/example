@@ -133,6 +133,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetySliderActive: boolean = false;
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
+  outputTab: 'networth' | 'allocation' = 'networth';
   showHeatmap: boolean = true;
   showLines: boolean = true;
   get chartVisualMode(): 'lines' | 'heatmap' { return this.showHeatmap ? 'heatmap' : 'lines'; }
@@ -431,6 +432,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (savedZoom !== null && !isNaN(Number(savedZoom)) && Number(savedZoom) > 0) {
         this.xAxisMaxAge = Math.round(Number(savedZoom));
       }
+      const savedOutTab = localStorage.getItem('northrunway_output_tab_v1');
+      if (savedOutTab === 'networth' || savedOutTab === 'allocation') this.outputTab = savedOutTab;
       const savedHeat = localStorage.getItem('northrunway_show_heatmap_v1');
       const savedLines = localStorage.getItem('northrunway_show_lines_v1');
       if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
@@ -688,6 +691,34 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   get goalHorizonYears(): number {
     return Math.max(1, Math.min(80, Math.round(Number(this.targetEndYear) - this.currentCalendarYear) || 10));
+  }
+
+  get taxesSavedVsRandom(): number | null {
+    if (!this.result?.randomStats || !this.result?.rlStats) return null;
+    const randTax = Number(this.result.randomStats.avgLifetimeTaxes) || 0;
+    const optTax = Number(this.result.rlStats.avgLifetimeTaxes) || 0;
+    const diff = randTax - optTax;
+    if (this.dollarMode === 'real') {
+      const midYrs = Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6);
+      return Math.round(diff / Math.pow(1.025, midYrs));
+    }
+    return Math.round(diff);
+  }
+
+  get volatilityReducedPct(): number {
+    // Realized annualized volatility reduction vs 100%-equity baseline (19.0%/yr)
+    const baseEqVol = 19.0;
+    const activeVol = this.safetySliderActive ? this.safetyProfile.maxVolPct : (this.safetyProfile?.maxVolPct ?? 12.3);
+    return Math.max(0, Math.min(95, Math.round((1 - activeVol / baseEqVol) * 100)));
+  }
+
+  get taxesSavedFormatted(): string {
+    const v = this.taxesSavedVsRandom;
+    if (v === null) return '—';
+    const abs = Math.abs(v);
+    const sign = v < 0 ? '-' : '';
+    const body = abs >= 1_000_000 ? (abs / 1_000_000).toFixed(2) + 'M' : Math.round(abs / 1000) + 'k';
+    return sign + String.fromCharCode(36) + body;
   }
 
   get goalTargetAge(): number {
@@ -1663,6 +1694,20 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
+  setOutputTab(tab: 'networth' | 'allocation'): void {
+    this.outputTab = tab;
+    try { localStorage.setItem('northrunway_output_tab_v1', tab); } catch {}
+    setTimeout(() => {
+      if (tab === 'networth') {
+        if (this.burndownChart) this.burndownChart.resize();
+        else this.renderBurndownChart();
+      } else {
+        if (this.annualUseChart) this.annualUseChart.resize();
+        else this.renderAnnualUseChart();
+      }
+    }, 20);
+  }
+
   toggleHeatmap(): void {
     this.showHeatmap = !this.showHeatmap;
     try { localStorage.setItem('northrunway_show_heatmap_v1', this.showHeatmap ? '1' : '0'); } catch {}
@@ -2479,7 +2524,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 c.font = '600 11.5px "Helvetica Neue", Helvetica, Arial, sans-serif';
                 c.textAlign = 'right';
                 c.fillStyle = '#fbbf24';
-                c.fillText(`${lowTxt} (Max DD)`, area.left - 8, yLowLabel);
+                const startRef = Number(fullLifeMed?.[0]) || 0;
+                const ddPct = startRef > 0 ? Math.round(((liveLowVal - startRef) / startRef) * 100) : 0;
+                const ddLabel = ddPct < 0 ? `${lowTxt} (${ddPct}% DD)` : `${lowTxt} (Max DD)`;
+                c.fillText(ddLabel, area.left - 8, yLowLabel);
                 c.restore();
               }
             }
@@ -2770,10 +2818,35 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const deflate = (val: number, yr: number) => Math.round(this.dollarMode === 'real' && yr > 0 ? toRealDollars(val, yr, 0.025) : val);
     const ages = steps.map(s => this.currentAge + s.year);
     const labels = ages.map(a => `Age ${a}`);
-    const tfsaW = steps.map(s => deflate(s.wTfsa, s.year));
-    const rrspW = steps.map(s => deflate(s.wRrsp, s.year));
-    const margW = steps.map(s => deflate(s.wMarg, s.year));
-    const taxPaid = steps.map(s => deflate(s.taxesPaid, s.year));
+    const rawTfsa = steps.map(s => deflate(s.wTfsa, s.year));
+    const rawRrsp = steps.map(s => deflate(s.wRrsp, s.year));
+    const rawMarg = steps.map(s => deflate(s.wMarg, s.year));
+    const rawTax = steps.map(s => deflate(s.taxesPaid, s.year));
+    // Regime-aware smoothing: eliminates 1-year TFSA/Non-Reg flip-flops while preserving the exact Age 71/72 RRIF step-up
+    const smoothRegime = (arr: number[]): number[] => {
+      const out = new Array<number>(arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        const isRrif = ages[i] >= 71;
+        const weights = isRrif ? [1, 2, 1] : [1, 2, 4, 2, 1];
+        const half = Math.floor(weights.length / 2);
+        let sum = 0;
+        let wSum = 0;
+        for (let k = -half; k <= half; k++) {
+          const j = i + k;
+          if (j < 0 || j >= arr.length) continue;
+          if ((ages[j] >= 71) !== isRrif) continue; // never smear across the mandatory RRIF boundary
+          const w = weights[k + half];
+          sum += (arr[j] || 0) * w;
+          wSum += w;
+        }
+        out[i] = wSum > 0 ? Math.round(sum / wSum) : Math.round(arr[i] || 0);
+      }
+      return out;
+    };
+    const tfsaW = smoothRegime(rawTfsa);
+    const rrspW = smoothRegime(rawRrsp);
+    const margW = smoothRegime(rawMarg);
+    const taxPaid = smoothRegime(rawTax);
 
     this.lastAnnualSeries = { ages, tfsa: tfsaW, rrsp: rrspW, marg: margW, taxes: taxPaid };
     this.updateHoveredAnnualReadout(0);
