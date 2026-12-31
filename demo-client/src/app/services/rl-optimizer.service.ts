@@ -55,7 +55,7 @@ export interface RlConfig {
   rrspMeltdownCeilingReal?: number;
   rrspMeltdownMode?: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt';
   floorLockAmount?: number;
-  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number };
+  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number }; dynamicBudgetConfig?: { leanSpend: number; normalSpend: number; fatSpend: number; leanNw: number; normalNw: number; fatNw: number };
   backToWorkConfig?: { enabled: boolean; years: number; annualIncome: number; triggerBalance: number; recoverBalance?: number; startAge: number; untilRecovery?: boolean };
   learningRate?: number;
   // Real Historical Vanguard ETF Mode (1985–2024 global index returns + Canada CPI)
@@ -424,7 +424,7 @@ export interface StepYearContext {
   /** Optional CPI-base floor amount ($). When set, automatically trims discretionary spending
    *  by up to 35% as portfolio approaches 115% of floor, and restores full spend once recovered. */
   floorLockAmount?: number;
-  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number };
+  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number }; dynamicBudgetConfig?: { leanSpend: number; normalSpend: number; fatSpend: number; leanNw: number; normalNw: number; fatNw: number };
   backToWorkConfig?: { enabled: boolean; years: number; annualIncome: number; triggerBalance: number; recoverBalance?: number; startAge: number; untilRecovery?: boolean };
   yearIndex?: number;
   cashWedgeRef?: { balance: number };
@@ -885,7 +885,26 @@ export class RlOptimizerService {
     }
     // Recurring positive events (e.g. Mortgage Paid, endAge > startAge) reduce spending tax-free
     let targetSpend = baseSpend;
-    if (yearContext?.spendPctConfig && yearContext.spendPctConfig.pct > 0) {
+    if (yearContext?.dynamicBudgetConfig) {
+      const db = yearContext.dynamicBudgetConfig;
+      const leanNw = db.leanNw * cumInf;
+      const normNw = Math.max(leanNw, db.normalNw * cumInf);
+      const fatNw = Math.max(normNw, db.fatNw * cumInf);
+      const leanS = db.leanSpend * cumInf;
+      const normS = db.normalSpend * cumInf;
+      const fatS = db.fatSpend * cumInf;
+      if (totalPortfolio <= leanNw) {
+        targetSpend = leanS;
+      } else if (totalPortfolio <= normNw) {
+        const t = normNw > leanNw ? (totalPortfolio - leanNw) / (normNw - leanNw) : 1;
+        targetSpend = leanS + (normS - leanS) * t;
+      } else if (totalPortfolio < fatNw) {
+        const t = fatNw > normNw ? (totalPortfolio - normNw) / (fatNw - normNw) : 1;
+        targetSpend = normS + (fatS - normS) * t;
+      } else {
+        targetSpend = fatS;
+      }
+    } else if (yearContext?.spendPctConfig && yearContext.spendPctConfig.pct > 0) {
       const sc = yearContext.spendPctConfig;
       const minNom = Math.max(0, sc.minAmount) * cumInf;
       const maxNom = sc.maxAmount > 0 ? sc.maxAmount * cumInf : Infinity;
@@ -919,11 +938,15 @@ export class RlOptimizerService {
       }
     }
 
+    if (yearContext?.dynamicBudgetConfig) { const db = yearContext.dynamicBudgetConfig; effectiveSpend = Math.min(db.fatSpend * cumInf, Math.max(db.leanSpend * cumInf, effectiveSpend)); }
     // Crash-stable dividends & event-adjusted buybacks ONLY cover the net gap AFTER income + CPP + OAS
     // (prevents needlessly draining tax-free TFSA when income/pensions already cover part of spending)
     let tfsaDividendsUsed = 0;
     let nonRegDivUsedForSpend = 0;
     let buybackMargCgRealized = 0;
+    let buybackMargDrawn = 0;
+    let buybackTfsaDrawn = 0;
+    let cashWedgeDrawn = 0;
     let netGapForDivBb = Math.max(0, effectiveSpend - (state.income + govBenefitsTotal));
     if (yearContext?.enableDividendStability && netGapForDivBb > 0) {
       nonRegDivUsedForSpend = Math.min(netGapForDivBb, margDividends);
@@ -943,6 +966,7 @@ export class RlOptimizerService {
       if (takeMargBb > 0) {
         const mTot = marg.getTotalValue();
         const cgRatio = mTot > 0 ? marg.capitalGainsAmount / mTot : 0;
+        buybackMargDrawn += takeMargBb;
         buybackMargCgRealized = takeMargBb * cgRatio;
         marg.capitalGainsAmount = Math.max(0, marg.capitalGainsAmount - buybackMargCgRealized);
         marg.principalAmount = Math.max(0, marg.principalAmount - (takeMargBb - buybackMargCgRealized));
@@ -952,6 +976,7 @@ export class RlOptimizerService {
       const tfsaBb = computeEventAdjustedBuybackCashflow(tfsa.principalAmount, 0.012, rTfsa);
       const takeTfsaBb = Math.min(netGapForDivBb, tfsaBb.harvestableCash, tfsa.principalAmount);
       if (takeTfsaBb > 0) {
+        buybackTfsaDrawn += takeTfsaBb;
         tfsa.principalAmount -= takeTfsaBb;
         netGapForDivBb = Math.max(0, netGapForDivBb - takeTfsaBb);
         effectiveSpend = Math.max(0, effectiveSpend - takeTfsaBb);
@@ -964,6 +989,7 @@ export class RlOptimizerService {
       const isDownYr = rMkt < 0 || rTfsa < 0 || rMarg < 0;
       if (isDownYr && wedge.balance > 0 && netGapForDivBb > 0) {
         const wCash = Math.min(wedge.balance, netGapForDivBb);
+        cashWedgeDrawn += wCash;
         wedge.balance -= wCash;
         netGapForDivBb = Math.max(0, netGapForDivBb - wCash);
         effectiveSpend = Math.max(0, effectiveSpend - wCash);
@@ -1162,10 +1188,12 @@ export class RlOptimizerService {
       state.postTaxAmountNeededPerYear *= 1 + stepInflation;
     }
 
-    const sumW = Math.max(1e-6, actualTfsa + actualRrsp + actualMarg);
-    const pT = (actualTfsa / sumW) * 100;
+    const totalWTfsa = actualTfsa + tfsaDividendsUsed + buybackTfsaDrawn;
+    const totalWMarg = actualMarg + buybackMargDrawn + cashWedgeDrawn;
+    const sumW = Math.max(1e-6, totalWTfsa + actualRrsp + totalWMarg);
+    const pT = (totalWTfsa / sumW) * 100;
     const pR = (actualRrsp / sumW) * 100;
-    const pM = (actualMarg / sumW) * 100;
+    const pM = (totalWMarg / sumW) * 100;
 
     if (targetTotal > 1.0 && actualTotal < targetTotal - 1.0) {
       const fraction = clamp(actualTotal / targetTotal, 0, 0.99);
@@ -1175,9 +1203,9 @@ export class RlOptimizerService {
         oasClawback,
         rrifMinimumForced,
         depleted: true,
-        wTfsa: actualTfsa,
+        wTfsa: totalWTfsa,
         wRrsp: actualRrsp,
-        wMarg: actualMarg,
+        wMarg: totalWMarg,
         pctTfsa: pT,
         pctRrsp: pR,
         pctMarg: pM,
@@ -1198,9 +1226,9 @@ export class RlOptimizerService {
       oasClawback,
       rrifMinimumForced,
       depleted: false,
-      wTfsa: actualTfsa,
+      wTfsa: totalWTfsa,
       wRrsp: actualRrsp,
-      wMarg: actualMarg,
+      wMarg: totalWMarg,
       pctTfsa: pT,
       pctRrsp: pR,
       pctMarg: pM,
@@ -1361,7 +1389,7 @@ export class RlOptimizerService {
         yearIndex: year,
         cashWedgeRef: initCashWedge,
         floorLockAmount: config.floorLockAmount,
-        spendPctConfig: config.spendPctConfig,
+        spendPctConfig: config.spendPctConfig, dynamicBudgetConfig: config.dynamicBudgetConfig,
         backToWorkConfig: config.backToWorkConfig,
         rrspMeltdownCeilingReal: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownCeilingReal || 0) : 0,
         rrspMeltdownMode: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownMode || 'none') : 'none'
@@ -1904,7 +1932,7 @@ export class RlOptimizerService {
             cashWedgeRef,
             rrspMeltdownCeilingReal: optimalMeltdownCeilingReal,
             rrspMeltdownMode: optimalMeltdownMode,
-            floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+            floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
           });
           lifespan += stepRes.survivedFraction;
           taxes += stepRes.taxesPaid;
@@ -1978,7 +2006,7 @@ export class RlOptimizerService {
             cashWedgeRef,
             rrspMeltdownCeilingReal: optimalMeltdownCeilingReal,
             rrspMeltdownMode: optimalMeltdownMode,
-            floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+            floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
           });
           lifespan += stepRes.survivedFraction;
           taxes += stepRes.taxesPaid;
@@ -2039,7 +2067,7 @@ export class RlOptimizerService {
             enableTailRiskShield: config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false),
             yearIndex: year,
             cashWedgeRef,
-            floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+            floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
           });
           lifespan += stepRes.survivedFraction;
           taxes += stepRes.taxesPaid;
@@ -2749,7 +2777,7 @@ export class RlOptimizerService {
             enableTailRiskShield: form?.enableTailRiskShield !== false,
               yearIndex: y,
 
-              floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+              floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
             }
           );
 
@@ -3221,7 +3249,7 @@ export class RlOptimizerService {
             enableTailRiskShield: form?.enableTailRiskShield !== false,
               yearIndex: y,
 
-              floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+              floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
             }
           );
 

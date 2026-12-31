@@ -112,7 +112,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   oasStartAge: number = 65;
   goalResult: TargetGoalResult | null = null;
   charityRatioPct: number = 30;
-  legacyResult: LegacyEstateResult | null = null; enableAnnualGifting: boolean = false; annualGiftAmount: number = 25000; enableEstateFreeze: boolean = false; estateFreezeAge: number = 55;
+  legacyResult: LegacyEstateResult | null = null; enableAnnualGifting: boolean = false; annualGiftAmount: number = 25000; enableEstateFreeze: boolean = false; estateFreezeAge: number = 55; burndownBackToWork: boolean = false; noBtwResult: RlEvaluationResult | null = null; noBtwLoading: boolean = false; private noBtwKey: string = '';
 
   // Clean Progressive-Disclosure UI State
   activeSection: 'summary' | 'goal' | 'legacy' | 'details' = 'summary';
@@ -427,7 +427,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v5';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v6';
 
   private computeEvalCacheKey(): string {
     try {
@@ -499,12 +499,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         this.xAxisMaxAge = Math.round(Number(savedZoom));
       }
       const savedOutTab = localStorage.getItem('northrunway_output_tab_v1');
+      try { const savedBtw = localStorage.getItem('northrunway_burndown_btw_v1'); if (savedBtw === '1' || savedBtw === '0') this.burndownBackToWork = savedBtw === '1'; } catch {}
       try { const rawLp = localStorage.getItem('northrunway_legacy_planning_v1'); if (rawLp) { const lp = JSON.parse(rawLp); if (typeof lp.enableAnnualGifting === 'boolean') this.enableAnnualGifting = lp.enableAnnualGifting; if (Number.isFinite(Number(lp.annualGiftAmount)) && Number(lp.annualGiftAmount) >= 0) this.annualGiftAmount = Math.round(Number(lp.annualGiftAmount)); if (typeof lp.enableEstateFreeze === 'boolean') this.enableEstateFreeze = lp.enableEstateFreeze; if (Number.isFinite(Number(lp.estateFreezeAge)) && Number(lp.estateFreezeAge) >= 18) this.estateFreezeAge = Math.round(Number(lp.estateFreezeAge)); } } catch {}
       if (savedOutTab === 'networth' || savedOutTab === 'burndown' || savedOutTab === 'allocation') this.outputTab = savedOutTab;
       const savedHeat = localStorage.getItem('northrunway_show_heatmap_v1');
       const savedLines = localStorage.getItem('northrunway_show_lines_v1');
       if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
       if (savedLines === '0' || savedLines === '1') this.showLines = savedLines === '1';
+      const savedLegMode = localStorage.getItem('northrunway_legacy_mode_v1');
+      if (savedLegMode === 'pct' || savedLegMode === 'heirs_fixed' || savedLegMode === 'charity_fixed') this.legacyGiveMode = savedLegMode;
+      const savedLegAmt = localStorage.getItem('northrunway_legacy_fixed_amt_v1');
+      if (savedLegAmt !== null && !isNaN(Number(savedLegAmt)) && Number(savedLegAmt) >= 0) this.legacyFixedAmount = Math.round(Number(savedLegAmt));
       const savedYScale = localStorage.getItem('northrunway_density_y_scale_v1');
       if (savedYScale === 'linear' || savedYScale === 'logarithmic') this.densityYScale = savedYScale;
       const savedSpendRule = localStorage.getItem('northrunway_spending_rule_v1');
@@ -1295,20 +1300,50 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     }, 220);
   }
 
+  setBurndownBackToWork(withBtw: boolean): void {
+    this.burndownBackToWork = withBtw;
+    try { localStorage.setItem('northrunway_burndown_btw_v1', withBtw ? '1' : '0'); } catch {}
+    if (!withBtw && this.inputData?.enableBackToWork) { void this.ensureNoBtwBurndown(); }
+    this.renderAccountBurndownChart();
+    this.renderAnnualUseChart();
+  }
+  private async ensureNoBtwBurndown(): Promise<void> {
+    if (!this.inputData?.enableBackToWork || this.noBtwLoading) return;
+    const key = JSON.stringify([this.inputData.tfsaAmount, this.inputData.rrspAmount, this.inputData.margAmountPrincipal, this.inputData.amountPerYear, this.inputData.income, this.currentAge, this.lifeExpectancy, this.selectedPathScenario, this.assetLocationMode, this.tfsaEtf, this.rrspEtf, this.margEtf, this.safetySliderVal]);
+    if (this.noBtwResult && this.noBtwKey === key) return;
+    this.noBtwLoading = true;
+    try {
+      const noBtwForm = { ...this.inputData, enableBackToWork: false };
+      const cfg = { ...this.getCurrentConfig(), backToWorkConfig: undefined, evalRuns: Math.min(80, Math.max(40, Number(this.evalRuns) || 60)) };
+      const res = await this.rlOptimizerService.trainAndEvaluate(noBtwForm, cfg, undefined, this.selectedPathScenario);
+      this.noBtwResult = res;
+      this.noBtwKey = key;
+      if (this.outputTab === 'burndown' && !this.burndownBackToWork) this.renderAccountBurndownChart();
+      if (this.outputTab === 'allocation' && !this.burndownBackToWork) this.renderAnnualUseChart();
+    } catch {} finally {
+      this.noBtwLoading = false;
+    }
+  }
   renderAccountBurndownChart(): void {
     const canvas = document.getElementById('RlAccountBurndownChart') as HTMLCanvasElement | null;
     if (!canvas) return;
-    const cloud: any = this.result?.densityCloud;
+    if (this.inputData?.enableBackToWork && !this.burndownBackToWork) {
+      const curKey = JSON.stringify([this.inputData.tfsaAmount, this.inputData.rrspAmount, this.inputData.margAmountPrincipal, this.inputData.amountPerYear, this.inputData.income, this.currentAge, this.lifeExpectancy, this.selectedPathScenario, this.assetLocationMode, this.tfsaEtf, this.rrspEtf, this.margEtf, this.safetySliderVal]);
+      if (!this.noBtwResult || this.noBtwKey !== curKey) { void this.ensureNoBtwBurndown(); }
+    }
+    const activeRes: any = (this.inputData?.enableBackToWork && !this.burndownBackToWork && this.noBtwResult) ? this.noBtwResult : this.result;
+    const activePath: any = activeRes?.pathComparison || this.pathComparison;
+    const cloud: any = activeRes?.densityCloud;
     const acctQ = this.densityFocusModel === 'mpc'
       ? cloud?.mpcAccountQuantiles
       : this.densityFocusModel === 'deterministic'
         ? cloud?.detAccountQuantiles
         : cloud?.rlAccountQuantiles;
     const steps = (this.densityFocusModel === 'mpc'
-      ? this.pathComparison?.mpcTrajectory?.steps
+      ? activePath?.mpcTrajectory?.steps
       : this.densityFocusModel === 'deterministic'
-        ? this.pathComparison?.detTrajectory?.steps
-        : this.pathComparison?.rlTrajectory?.steps) || this.pathComparison?.rlTrajectory?.steps || [];
+        ? activePath?.detTrajectory?.steps
+        : activePath?.rlTrajectory?.steps) || activePath?.rlTrajectory?.steps || [];
     const hasMc = Boolean(acctQ?.tfsa?.p50?.length && acctQ?.rrsp?.p50?.length && acctQ?.marg?.p50?.length);
     if (!hasMc && !steps.length) return;
     if (this.accountBurndownChart) { this.accountBurndownChart.destroy(); this.accountBurndownChart = null; }
@@ -1711,7 +1746,44 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     );
   }
 
+  legacyGiveMode: 'pct' | 'heirs_fixed' | 'charity_fixed' = 'pct';
+  legacyFixedAmount = 2000000;
+
+  setLegacyGiveMode(mode: 'pct' | 'heirs_fixed' | 'charity_fixed'): void {
+    this.legacyGiveMode = mode;
+    try { localStorage.setItem('northrunway_legacy_mode_v1', mode); } catch {}
+    if (mode !== 'pct') {
+      this.applyLegacyFixedAmount();
+    } else {
+      this.runLegacyOptimizer();
+    }
+  }
+
+  onLegacyFixedAmountChange(): void {
+    const clean = Math.max(0, Math.round(Number(this.legacyFixedAmount) || 0));
+    this.legacyFixedAmount = clean;
+    try { localStorage.setItem('northrunway_legacy_fixed_amt_v1', String(clean)); } catch {}
+    this.applyLegacyFixedAmount();
+  }
+
+  private applyLegacyFixedAmount(): void {
+    const baseEstate = Math.max(
+      1,
+      Number(this.legacyResult?.bestPlan?.p50CombinedLegacy || this.legacyResult?.bestPlan?.p50GrossEstate || 0)
+    );
+    if (this.legacyGiveMode === 'heirs_fixed') {
+      const heirsShare = Math.min(1, Math.max(0, this.legacyFixedAmount / baseEstate));
+      this.charityRatioPct = Math.max(0, Math.min(100, Math.round((1 - heirsShare) * 100)));
+    } else if (this.legacyGiveMode === 'charity_fixed') {
+      const charityShare = Math.min(1, Math.max(0, this.legacyFixedAmount / baseEstate));
+      this.charityRatioPct = Math.max(0, Math.min(100, Math.round(charityShare * 100)));
+    }
+    this.runLegacyOptimizer();
+  }
+
   setCharityRatio(pct: number): void {
+    this.legacyGiveMode = 'pct';
+    try { localStorage.setItem('northrunway_legacy_mode_v1', 'pct'); } catch {}
     this.charityRatioPct = Math.max(0, Math.min(100, Math.round(pct)));
     this.runLegacyOptimizer();
   }
@@ -1772,11 +1844,14 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   onLegacyPlanningChange(): void { this.annualGiftAmount = Math.max(0, Math.round(Number(this.annualGiftAmount) || 0)); this.estateFreezeAge = Math.max(Math.round(Number(this.currentAge) || 35), Math.min(Math.round(Number(this.lifeExpectancy) || 80), Math.round(Number(this.estateFreezeAge) || 55))); try { localStorage.setItem('northrunway_legacy_planning_v1', JSON.stringify({ enableAnnualGifting: this.enableAnnualGifting, annualGiftAmount: this.annualGiftAmount, enableEstateFreeze: this.enableEstateFreeze, estateFreezeAge: this.estateFreezeAge })); } catch {} }
-  get legacyPlanningImpact(): { giftTotalContributed: number; giftCompoundedValue: number; giftTaxSaved: number; freezeYears: number; freezeTaxSaved: number; holdcoFees: number; netBenefit: number; adjustedHeirsTotal: number; adjustedTerminalTax: number } {
-    const zero = { giftTotalContributed: 0, giftCompoundedValue: 0, giftTaxSaved: 0, freezeYears: 0, freezeTaxSaved: 0, holdcoFees: 0, netBenefit: 0, adjustedHeirsTotal: this.legacyResult?.bestPlan.p50HeirsReceived ?? 0, adjustedTerminalTax: this.legacyResult?.bestPlan.p50TerminalTax ?? 0 };
+  applyOptimalFreezeAge(): void { const opt = this.legacyPlanningImpact.optimalFreezeAge; if (opt > 0) { this.estateFreezeAge = opt; this.onLegacyPlanningChange(); } }
+  get legacyPlanningImpact(): { giftTotalContributed: number; giftCompoundedValue: number; giftTaxSaved: number; freezeYears: number; freezeTaxSaved: number; holdcoFees: number; netBenefit: number; adjustedHeirsTotal: number; adjustedTerminalTax: number; optimalFreezeAge: number; optimalFreezeNet: number; trustRolloutFees: number } {
+    const zero = { giftTotalContributed: 0, giftCompoundedValue: 0, giftTaxSaved: 0, freezeYears: 0, freezeTaxSaved: 0, holdcoFees: 0, netBenefit: 0, adjustedHeirsTotal: this.legacyResult?.bestPlan.p50HeirsReceived ?? 0, adjustedTerminalTax: this.legacyResult?.bestPlan.p50TerminalTax ?? 0, optimalFreezeAge: Math.round(Number(this.estateFreezeAge) || 55), optimalFreezeNet: 0, trustRolloutFees: 0 };
     if (!this.legacyResult) return zero;
     const bp = this.legacyResult.bestPlan;
-    const horizon = Math.max(1, this.legacyResult.horizonYears || ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)));
+    const curAge = Math.round(Number(this.currentAge) || 35);
+    const endAge = Math.round(Number(this.lifeExpectancy) || 80);
+    const horizon = Math.max(1, this.legacyResult.horizonYears || (endAge - curAge));
     const rReal = 0.05;
     let giftTotalContributed = 0, giftCompoundedValue = 0, giftTaxSaved = 0;
     if (this.enableAnnualGifting && this.annualGiftAmount > 0) {
@@ -1785,18 +1860,46 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       giftCompoundedValue = Math.round(Math.min(rawFv, bp.p50HeirsReceived * 0.85));
       giftTaxSaved = Math.round(Math.min(bp.p50TerminalTax, giftCompoundedValue * 0.5 * 0.535 * 0.5));
     }
-    let freezeYears = 0, freezeTaxSaved = 0, holdcoFees = 0;
+    const cloud: any = this.result?.densityCloud;
+    const acctQ = this.densityFocusModel === 'mpc' ? cloud?.mpcAccountQuantiles : this.densityFocusModel === 'deterministic' ? cloud?.detAccountQuantiles : cloud?.rlAccountQuantiles;
+    const margP50: number[] = acctQ?.marg?.p50 || [];
+    const totalP50: number[] = (this.densityFocusModel === 'mpc' ? cloud?.mpcQuantiles?.p50 : this.densityFocusModel === 'deterministic' ? cloud?.detQuantiles?.p50 : cloud?.rlQuantiles?.p50) || [];
+    const nonRegToHeirs = Math.max(0, bp.avgRouting?.nonRegToHeirsGross || 0);
+    const maxTaxCap = Math.max(0, bp.p50TerminalTax - giftTaxSaved);
+    const safeNeed = Math.max(1000000, this.protectPrincipalP10 ? (Number(this.safetyFloorAmount) || 0) : 0);
+    const evalFreezeAt = (age: number) => {
+      const yrs = Math.max(0, endAge - age);
+      if (yrs <= 0) return { yrs: 0, taxSaved: 0, fees: 0, rollout: 0, net: 0 };
+      const idx = Math.max(0, Math.min(margP50.length - 1, age - curAge));
+      let postShare = Math.min(1, yrs / horizon);
+      if (margP50.length > 2) {
+        const endM = Math.max(1, Number(margP50[margP50.length - 1]) || 0);
+        const curM = Math.max(0, Number(margP50[idx]) || 0);
+        postShare = Math.max(0, Math.min(1, (endM - curM) / endM));
+      }
+      // Require personal safety cushion before freezing so retiree doesn't lock away needed capital
+      const balAtA = totalP50.length > idx ? Number(totalP50[idx]) || 0 : Infinity;
+      const safetyPenalty = balAtA < safeNeed ? (safeNeed - balAtA) * 0.25 : 0;
+      const estNonRegCgTax = Math.min(maxTaxCap, nonRegToHeirs * 0.65 * 0.5 * 0.535);
+      const taxSaved = Math.round(estNonRegCgTax * postShare);
+      const fees = Math.round(8000 + yrs * 5000);
+      const rollout = Math.floor(yrs / 21) * 12000;
+      return { yrs, taxSaved, fees, rollout, net: Math.round(taxSaved - fees - rollout - safetyPenalty) };
+    };
+    let optimalFreezeAge = curAge, optimalFreezeNet = -Infinity;
+    for (let a = curAge; a < endAge; a++) {
+      const ev = evalFreezeAt(a);
+      if (ev.net > optimalFreezeNet) { optimalFreezeNet = ev.net; optimalFreezeAge = a; }
+    }
+    if (!Number.isFinite(optimalFreezeNet)) optimalFreezeNet = 0;
+    let freezeYears = 0, freezeTaxSaved = 0, holdcoFees = 0, trustRolloutFees = 0;
     if (this.enableEstateFreeze) {
-      freezeYears = Math.max(0, Math.round((Number(this.lifeExpectancy) || 80) - (Number(this.estateFreezeAge) || 55)));
-      const postFreezeShare = Math.min(1, freezeYears / horizon);
-      const nonRegToHeirs = Math.max(0, bp.avgRouting?.nonRegToHeirsGross || 0);
-      const estNonRegCgTax = Math.min(Math.max(0, bp.p50TerminalTax - giftTaxSaved), nonRegToHeirs * 0.65 * 0.5 * 0.535);
-      freezeTaxSaved = Math.round(estNonRegCgTax * postFreezeShare);
-      holdcoFees = freezeYears > 0 ? Math.round(8000 + freezeYears * 5000) : 0;
+      const sel = evalFreezeAt(Math.round(Number(this.estateFreezeAge) || optimalFreezeAge));
+      freezeYears = sel.yrs; freezeTaxSaved = sel.taxSaved; holdcoFees = sel.fees; trustRolloutFees = sel.rollout;
     }
     const totalTaxSaved = giftTaxSaved + freezeTaxSaved;
-    const netBenefit = totalTaxSaved - holdcoFees;
-    return { giftTotalContributed, giftCompoundedValue, giftTaxSaved, freezeYears, freezeTaxSaved, holdcoFees, netBenefit, adjustedHeirsTotal: Math.max(0, Math.round(bp.p50HeirsReceived + netBenefit)), adjustedTerminalTax: Math.max(0, Math.round(bp.p50TerminalTax - totalTaxSaved)) };
+    const netBenefit = totalTaxSaved - holdcoFees - trustRolloutFees;
+    return { giftTotalContributed, giftCompoundedValue, giftTaxSaved, freezeYears, freezeTaxSaved, holdcoFees, netBenefit, adjustedHeirsTotal: Math.max(0, Math.round(bp.p50HeirsReceived + netBenefit)), adjustedTerminalTax: Math.max(0, Math.round(bp.p50TerminalTax - totalTaxSaved)), optimalFreezeAge, optimalFreezeNet, trustRolloutFees };
   }
   get legacySplitPcts(): { heirs: number; charity: number; tax: number } {
     if (!this.legacyResult) return { heirs: 0, charity: 0, tax: 0 };
@@ -1835,7 +1938,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       floorLockAmount: this.protectPrincipalP10 && this.inputData?.floorLockGuardrail
         ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0)
         : 0,
-      spendPctConfig: this.inputData?.spendMode === 'pct' && Number(this.inputData?.spendPctOfNetWorth) > 0
+      dynamicBudgetConfig: this.inputData?.dynamicBudgetConfig, spendPctConfig: this.inputData?.spendMode === 'pct' && Number(this.inputData?.spendPctOfNetWorth) > 0
         ? {
             pct: Number(this.inputData.spendPctOfNetWorth),
             minAmount: Math.max(0, Number(this.inputData?.spendMinAmount) || 0),
@@ -3409,9 +3512,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const total = incVal + divVal + rawTfsa + rawRrsp + rawMarg;
     const rawAfterTax = total - (s.taxes[i] || 0);
     // Respect user MAX spending limit in display: show capped spend as Total After Tax and note reinvested surplus
-    const hasMaxCap = this.inputData?.spendMode === 'pct' && this.inputData?.spendLimitsEnabled !== false && Number(this.inputData?.spendMaxAmount) > 0;
+    const hasMaxCap = (this.inputData?.spendMode === 'pct' && this.inputData?.spendLimitsEnabled !== false && Number(this.inputData?.spendMaxAmount) > 0) || Boolean(this.inputData?.dynamicBudgetConfig?.fatSpend > 0);
     const maxCapVal = hasMaxCap
-      ? (this.dollarMode === 'real' ? Number(this.inputData.spendMaxAmount) : Number(this.inputData.spendMaxAmount) * Math.pow(1.025, i + 1))
+      ? (this.dollarMode === 'real' ? (Number(this.inputData?.dynamicBudgetConfig?.fatSpend) || Number(this.inputData.spendMaxAmount)) : (Number(this.inputData?.dynamicBudgetConfig?.fatSpend) || Number(this.inputData.spendMaxAmount)) * Math.pow(1.025, i + 1))
       : Infinity;
     const surplus = rawAfterTax > maxCapVal + 1 ? rawAfterTax - maxCapVal : 0;
     const afterTaxNum = surplus > 0 ? maxCapVal : rawAfterTax;
@@ -3460,12 +3563,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     if (!ctx) return;
 
     this.annualUseChart?.destroy();
-    const traj =
+    if (this.inputData?.enableBackToWork && !this.burndownBackToWork && !this.noBtwResult) { void this.ensureNoBtwBurndown(); } const activePath: PathComparison = (this.inputData?.enableBackToWork && !this.burndownBackToWork && this.noBtwResult?.pathComparison) ? this.noBtwResult.pathComparison : this.pathComparison; const traj =
       this.selectedAnnualModel === 'rl'
-        ? this.pathComparison.rlTrajectory
+        ? activePath.rlTrajectory
         : this.selectedAnnualModel === 'mpc'
-        ? this.pathComparison.mpcTrajectory
-        : this.pathComparison.detTrajectory;
+        ? activePath.mpcTrajectory
+        : activePath.detTrajectory;
 
     const steps = traj.steps.slice(1); // skip Year 0 initial state
     const deflate = (val: number, yr: number) => Math.round(this.dollarMode === 'real' && yr > 0 ? toRealDollars(val, yr, 0.025) : val);
