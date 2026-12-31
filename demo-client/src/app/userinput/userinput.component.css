@@ -1529,3 +1529,33 @@ form label.safety-checkbox-label {
   flex: 1 1 auto;
   min-width: 0;
 }
+
+
+/* Exact toggle/text vertical centering */
+.safety-checkbox-label,
+form label.safety-checkbox-label {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  line-height: 18px !important;
+  min-height: 20px;
+}
+.safety-checkbox-label > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 18px;
+}
+.safety-checkbox-label > .safety-checkbox {
+  align-self: center;
+}
+.spo-toggle {
+  align-items: center !important;
+  line-height: 18px !important;
+  min-height: 20px;
+}
+.spo-title {
+  display: inline-flex;
+  align-items: center;
+  line-height: 18px;
+}
