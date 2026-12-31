@@ -2,6 +2,37 @@
   <div class="header-content">
     <div class="logo-nav">
       <span class="site-name" style="cursor: pointer;" (click)="openOptimizerHome()">NorthRunway</span>
+      <div class="scenario-picker-wrap" (click)="$event.stopPropagation()">
+        <button type="button" class="scenario-trigger-btn" [class.open]="scenarioMenuOpen" (click)="toggleScenarioMenu($event)" title="Switch, create, rename, or duplicate simulation setups">
+          <span class="scn-active-name">{{ activeScenarioName }}</span>
+          <span class="scn-chevron">&#9662;</span>
+        </button>
+        <div class="scenario-dropdown" *ngIf="scenarioMenuOpen">
+          <div class="scn-dd-header">Simulation Setups</div>
+          <div class="scn-list">
+            <div class="scn-row" *ngFor="let scn of scenarios" [class.active]="scn.id === activeScenarioId" (click)="selectScenario(scn.id)">
+              <ng-container *ngIf="editingScenarioId !== scn.id; else editTpl">
+                <span class="scn-dot"></span>
+                <span class="scn-row-name">{{ scn.name }}</span>
+                <div class="scn-row-actions">
+                  <button type="button" class="scn-icon-btn" (click)="startRenameScenario(scn, $event)" title="Rename">&#9998;</button>
+                  <button type="button" class="scn-icon-btn" (click)="duplicateScenario(scn.id, $event)" title="Duplicate">&#10064;</button>
+                  <button type="button" class="scn-icon-btn danger" *ngIf="scenarios.length > 1" (click)="deleteScenario(scn.id, $event)" title="Delete">&times;</button>
+                </div>
+              </ng-container>
+              <ng-template #editTpl>
+                <input type="text" class="scn-rename-input" [(ngModel)]="editingScenarioName" (click)="$event.stopPropagation()" (keydown.enter)="commitRenameScenario(scn.id, $event)" (keydown.escape)="editingScenarioId = null" autofocus>
+                <button type="button" class="scn-save-btn" (click)="commitRenameScenario(scn.id, $event)">Save</button>
+              </ng-template>
+            </div>
+          </div>
+          <div class="scn-new-row">
+            <input type="text" class="scn-new-input" [(ngModel)]="newScenarioName" placeholder="New setup name..." (keydown.enter)="createNewScenario()">
+            <button type="button" class="scn-action-btn primary" (click)="createNewScenario()">+ New</button>
+          </div>
+          <button type="button" class="scn-dup-current-btn" (click)="duplicateScenario(activeScenarioId, $event)">&#10064; Duplicate current setup</button>
+        </div>
+      </div>
     </div>
     <div class="actions">
       <div class="theme-switcher-wrap" style="display: none;">

@@ -5,6 +5,7 @@ import { LineChartComponent } from './line-chart/line-chart.component';
 import { ChartComponent} from "./chart/chart.component";
 import {Subscription} from "rxjs";
 import { SharedService } from './services/SharedService';
+import { ScenarioService, ScenarioRecord } from './services/scenario.service';
 
 @Component({
   selector: 'app-root',
@@ -24,6 +25,12 @@ export class AppComponent implements OnInit {
   currentView: string = 'rl-optimizer';
   themeMenuOpen = false;
   settingsMenuOpen = false;
+  scenarioMenuOpen = false;
+  scenarios: ScenarioRecord[] = [];
+  activeScenarioId = '';
+  editingScenarioId: string | null = null;
+  editingScenarioName = '';
+  newScenarioName = '';
   adjustForInflation = true;
   activeThemeId = 'nord';
   readonly themes: { id: string; name: string; bg: string; card: string; accent: string; light?: boolean }[] = [
@@ -52,8 +59,11 @@ export class AppComponent implements OnInit {
 
   constructor(
     private helloService: HelloService,
-    private sharedService: SharedService
-  ) { }
+    private sharedService: SharedService,
+    public scenarioService: ScenarioService
+  ) {
+    this.refreshScenarios();
+  }
 
   switchToInputView() {
     this.activeMobileView = 'input';
@@ -82,6 +92,64 @@ export class AppComponent implements OnInit {
     const next = this.adjustForInflation ? 'nominal' : 'real';
     this.adjustForInflation = next === 'real';
     this.sharedService.setDollarMode(next);
+  }
+
+  get activeScenarioName(): string {
+    return this.scenarios.find(s => s.id === this.activeScenarioId)?.name || 'Default Setup';
+  }
+
+  refreshScenarios(): void {
+    this.scenarios = this.scenarioService.getScenarios();
+    this.activeScenarioId = this.scenarioService.getActiveId();
+  }
+
+  toggleScenarioMenu(event?: Event): void {
+    if (event) event.stopPropagation();
+    this.scenarioMenuOpen = !this.scenarioMenuOpen;
+    if (this.scenarioMenuOpen) this.settingsMenuOpen = false;
+  }
+
+  selectScenario(id: string): void {
+    if (this.editingScenarioId === id) return;
+    this.scenarioMenuOpen = false;
+    this.scenarioService.switchTo(id);
+  }
+
+  createNewScenario(): void {
+    const name = this.newScenarioName.trim() || `Setup ${this.scenarios.length + 1}`;
+    this.newScenarioName = '';
+    this.scenarioMenuOpen = false;
+    this.scenarioService.createNew(name);
+  }
+
+  duplicateScenario(id: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.scenarioMenuOpen = false;
+    this.scenarioService.duplicate(id);
+  }
+
+  startRenameScenario(scn: ScenarioRecord, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.editingScenarioId = scn.id;
+    this.editingScenarioName = scn.name;
+  }
+
+  commitRenameScenario(id: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.scenarioService.rename(id, this.editingScenarioName);
+    this.editingScenarioId = null;
+    this.refreshScenarios();
+  }
+
+  deleteScenario(id: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.scenarioService.delete(id);
+    this.refreshScenarios();
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    this.scenarioMenuOpen = false;
   }
 
   toggleSettingsMenu(): void {

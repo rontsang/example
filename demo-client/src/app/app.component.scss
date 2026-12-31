@@ -461,27 +461,26 @@ app-displaywindow {
   gap: 8px;
   cursor: pointer;
   user-select: none;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
-  color: #b8c0cc;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  transition: border-color 0.15s ease, color 0.15s ease;
+  color: #aeb7c6;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  transition: color 0.15s ease;
 }
 .banner-inflation-toggle:hover {
   color: #eceff4;
-  border-color: rgba(255, 255, 255, 0.2);
 }
 .banner-inflation-toggle input {
   display: none;
 }
 .bit-track {
-  width: 30px;
+  width: 28px;
   height: 16px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: #3d4658;
   position: relative;
   transition: background-color 0.18s ease;
   flex-shrink: 0;
@@ -493,16 +492,200 @@ app-displaywindow {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #eceff4;
+  background: #f8fafc;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   transition: transform 0.18s ease;
 }
 .banner-inflation-toggle input:checked + .bit-track {
-  background: #88c0d0;
+  background: #6eaec2;
 }
 .banner-inflation-toggle input:checked + .bit-track .bit-thumb {
-  transform: translateX(14px);
-  background: #0f172a;
+  transform: translateX(12px);
+  background: #f8fafc;
 }
 .bit-label {
   white-space: nowrap;
+}
+
+
+.scenario-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.scenario-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e5e9f0;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  max-width: 220px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.scenario-trigger-btn:hover,
+.scenario-trigger-btn.open {
+  border-color: rgba(136, 192, 208, 0.5);
+  background: rgba(255, 255, 255, 0.09);
+}
+.scn-active-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scn-chevron {
+  font-size: 10px;
+  color: #9aa5b8;
+  flex-shrink: 0;
+}
+.scenario-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 296px;
+  background: #1f2430;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scn-dd-header {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8f9bb0;
+  padding: 2px 6px;
+}
+.scn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.scn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: #d8dee9;
+  font-size: 12.5px;
+  transition: background-color 0.12s ease;
+}
+.scn-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.scn-row.active {
+  background: rgba(136, 192, 208, 0.14);
+  color: #ffffff;
+  font-weight: 600;
+}
+.scn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+  flex-shrink: 0;
+}
+.scn-row.active .scn-dot {
+  background: #88c0d0;
+}
+.scn-row-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scn-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.7;
+}
+.scn-row:hover .scn-row-actions {
+  opacity: 1;
+}
+.scn-icon-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  color: #9aa5b8;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.scn-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #eceff4;
+}
+.scn-icon-btn.danger:hover {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+}
+.scn-rename-input, .scn-new-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #141820;
+  color: #eceff4;
+  font-size: 12px;
+  outline: none;
+}
+.scn-rename-input:focus, .scn-new-input:focus {
+  border-color: #88c0d0;
+}
+.scn-save-btn, .scn-action-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: #88c0d0;
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.scn-new-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.scn-dup-current-btn {
+  width: 100%;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px dashed rgba(136, 192, 208, 0.35);
+  background: transparent;
+  color: #a3c9d6;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.scn-dup-current-btn:hover {
+  background: rgba(136, 192, 208, 0.1);
+  border-color: rgba(136, 192, 208, 0.6);
 }
