@@ -329,6 +329,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     total: string;
     afterTax: string;
     afterTaxNote?: string;
+    reinvested?: string;
+    isRrifForced?: boolean;
     taxBreakdown: {
       incomeBase: string;
       govBenefits: string;
@@ -3322,8 +3324,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       ? (this.dollarMode === 'real' ? Number(this.inputData.spendMaxAmount) : Number(this.inputData.spendMaxAmount) * Math.pow(1.025, i + 1))
       : Infinity;
     const surplus = rawAfterTax > maxCapVal + 1 ? rawAfterTax - maxCapVal : 0;
-    const afterTaxNum = rawAfterTax;
-    const afterTaxNote = surplus > 0 ? `Includes +${fmt(surplus)} above ${fmt(maxCapVal)} max spend (mandatory RRIF / excess income reinvested into Non-Reg)` : '';
+    const afterTaxNum = surplus > 0 ? maxCapVal : rawAfterTax;
+    const reinvested = surplus > 0 ? fmt(surplus) : '';
+    const isRrifForced = s.ages[i] >= 71 && rawRrsp > 0;
+    const afterTaxNote = surplus > 0 ? `Forced cashflow (${fmt(rawAfterTax)}) exceeded ${fmt(maxCapVal)} cap ? +${reinvested} auto-reinvested into Non-Reg` : '';
     const fmtSigned = (raw: number) => (raw < 0 ? '-' : '') + fmt(Math.abs(raw));
     const bd = s.rawBreakdown[i] || {
       incomeBase: 0, govBenefits: 0, rrspTaxable: 0, taxableCapGains: 0,
@@ -3341,6 +3345,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       total: fmt(total),
       afterTax: fmtSigned(afterTaxNum),
       afterTaxNote,
+      reinvested,
+      isRrifForced,
       taxBreakdown: {
         incomeBase: fmt(bd.incomeBase),
         govBenefits: fmt(bd.govBenefits),

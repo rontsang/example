@@ -53,7 +53,7 @@
           </div>
         </div>
 
-        <div class="overview-card clickable" *ngIf="legacyResult" (click)="setActiveSection('legacy')" title="Adjust People vs Charity Ratio">
+        <div class="overview-card clickable" *ngIf="legacyResult" (click)="setActiveSection('legacy')" title="After-tax estate value at death (after CRA RRSP &amp; Non-Reg capital gains tax). Click to adjust People vs Charity Ratio.">
           <div class="ov-top">
             <span class="ov-kicker">LEGACY AT AGE {{ legacyResult.lifeExpectancy }}</span>
             <span class="ov-mini-link">&rarr;</span>
@@ -68,14 +68,14 @@
           <div class="ov-title" [style.color]="(extraGainsVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ fmtSignedShort(extraGainsVsStatic) }}</div>
         </div>
 
-        <div class="overview-card" title="Estimated lifetime taxes saved vs average random withdrawal strategy">
+        <div class="overview-card" [title]="taxesSavedRandomTooltip">
           <div class="ov-top">
             <span class="ov-kicker">TAXES SAVED (RANDOM)</span>
           </div>
           <div class="ov-title" [style.color]="(taxesSavedVsRandom ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ taxesSavedFormatted }}</div>
         </div>
 
-        <div class="overview-card" [title]="'Effective lifetime tax-rate reduction vs Static RRSP-First (raw $: ' + fmtSignedShort(taxesSavedVsStatic) + ')'">
+        <div class="overview-card" [title]="'Effective lifetime tax-rate reduction of selected strategy vs Static RRSP-First (mean-to-mean; raw $: ' + fmtSignedShort(taxesSavedVsStatic) + ')'">
           <div class="ov-top">
             <span class="ov-kicker">TAX EFF. (STATIC)</span>
           </div>
@@ -199,22 +199,22 @@
           <div class="asb-header">
             <span class="asb-age-year">AGE {{ hoveredAnnualReadout.age }} &nbsp; {{ hoveredAnnualCalendar }}</span>
           </div>
-          <div class="asb-cards-grid asb-equation-grid asb-eq-6">
+          <div class="asb-cards-grid asb-equation-grid asb-eq-7">
             <div class="asb-card">
-              <span class="asb-kicker" title="Pre-tax income, CPP/OAS benefits, and Non-Reg dividends">Income + Div</span>
-              <strong class="asb-val" style="color:#eab308;">{{ hoveredAnnualReadout.incomeDiv }}</strong>
+              <span class="asb-kicker" title="Pre-tax income and CPP/OAS benefits">Income</span>
+              <strong class="asb-val" style="color:#eab308;">{{ hoveredAnnualReadout.income }}</strong></div><div class="asb-card"><span class="asb-kicker" title="Non-Registered cash dividends">Div</span><strong class="asb-val" style="color:#f59e0b;">{{ hoveredAnnualReadout.div }}</strong>
             </div>
-            <span class="asb-op">+</span>
+            
             <div class="asb-card">
               <span class="asb-kicker" title="Annual withdrawal from TFSA">TFSA</span>
               <strong class="asb-val" style="color:#60a5fa;">{{ hoveredAnnualReadout.tfsa }}</strong>
             </div>
-            <span class="asb-op">+</span>
+            
             <div class="asb-card">
-              <span class="asb-kicker" title="Annual withdrawal from RRSP/RRIF">RRSP</span>
+              <span class="asb-kicker" title="Annual withdrawal from RRSP/RRIF">RRSP <span class="asb-rrif-tag" *ngIf="hoveredAnnualReadout.isRrifForced" title="Mandatory CRA RRIF minimum withdrawal (age 71+)">RRIF</span></span>
               <strong class="asb-val" style="color:#a78bfa;">{{ hoveredAnnualReadout.rrsp }}</strong>
             </div>
-            <span class="asb-op">+</span>
+            
             <div class="asb-card">
               <span class="asb-kicker" title="Annual withdrawal from Non-Registered">Non-Reg</span>
               <strong class="asb-val" style="color:#34d399;">{{ hoveredAnnualReadout.marg }}</strong>
@@ -239,10 +239,14 @@
               </div>
             </div>
             <span class="asb-op asb-op-eq">=</span>
-            <div class="asb-card asb-card-total">
+            <div class="asb-card asb-card-total" [title]="hoveredAnnualReadout.afterTaxNote || ''">
               <span class="asb-kicker">Total After Tax</span>
               <strong class="asb-val" style="color:#eceff4;">{{ hoveredAnnualReadout.afterTax }}</strong>
             </div>
+          </div>
+          <div class="asb-reinvest-note" *ngIf="hoveredAnnualReadout.reinvested">
+            <span class="asb-reinvest-pill">+{{ hoveredAnnualReadout.reinvested }} reinvested &rarr; Non-Reg</span>
+            <span class="asb-reinvest-reason">{{ hoveredAnnualReadout.isRrifForced ? 'Forced CRA RRIF min + dividends / income exceeded spend cap' : 'Forced dividends / income exceeded spend cap' }}</span>
           </div>
           <div class="asb-holdings" *ngIf="hoveredYearReadout?.holdingsBar?.length">
             <span class="asb-holdings-label">Holdings</span>
