@@ -133,7 +133,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetySliderActive: boolean = false;
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
-  chartVisualMode: 'lines' | 'heatmap' = 'lines';
+  showHeatmap: boolean = true;
+  showLines: boolean = true;
+  get chartVisualMode(): 'lines' | 'heatmap' { return this.showHeatmap ? 'heatmap' : 'lines'; }
   chartSettingsOpen = false;
   private currentDisplayedBands: FluidPreviewBands | null = null;
   private morphRafId: number | null = null;
@@ -350,6 +352,59 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v1';
+
+  private computeEvalCacheKey(): string {
+    try {
+      const payload = JSON.stringify({
+        in: this.inputData,
+        mode: this.assetLocationMode,
+        rule: this.spendingRuleOverride,
+        sVal: this.safetySliderVal,
+        sAct: this.safetySliderActive,
+        scen: this.selectedPathScenario,
+        etf: [this.tfsaEtf, this.rrspEtf, this.margEtf]
+      });
+      let h = 5381;
+      for (let i = 0; i < payload.length; i++) {
+        h = ((h << 5) + h) ^ payload.charCodeAt(i);
+      }
+      return 'ec_' + (h >>> 0).toString(36) + '_' + payload.length;
+    } catch {
+      return '';
+    }
+  }
+
+  private loadCachedEval(key: string): any | null {
+    if (!key) return null;
+    try {
+      const raw = localStorage.getItem(this.EVAL_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.key === key && parsed.result) return parsed;
+    } catch {}
+    return null;
+  }
+
+  private saveCachedEval(key: string, res: any): void {
+    if (!key || !res) return;
+    try {
+      const compact: any = { ...res };
+      if (compact.densityCloud) {
+        compact.densityCloud = { ...compact.densityCloud, rlPaths: undefined, mpcPaths: undefined, detPaths: undefined };
+      }
+      const entry = {
+        key,
+        savedAt: Date.now(),
+        tfsaEtf: this.tfsaEtf,
+        rrspEtf: this.rrspEtf,
+        margEtf: this.margEtf,
+        unifiedResult: this.unifiedResult,
+        result: compact
+      };
+      localStorage.setItem(this.EVAL_CACHE_KEY, JSON.stringify(entry));
+    } catch {}
+  }
 
   constructor(
     private sharedDataService: SharedDataService,
@@ -367,10 +422,10 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (savedZoom !== null && !isNaN(Number(savedZoom)) && Number(savedZoom) > 0) {
         this.xAxisMaxAge = Math.round(Number(savedZoom));
       }
-      const savedVis = localStorage.getItem('northrunway_chart_visual_mode_v1');
-      if (savedVis === 'heatmap' || savedVis === 'lines') {
-        this.chartVisualMode = savedVis;
-      }
+      const savedHeat = localStorage.getItem('northrunway_show_heatmap_v1');
+      const savedLines = localStorage.getItem('northrunway_show_lines_v1');
+      if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
+      if (savedLines === '0' || savedLines === '1') this.showLines = savedLines === '1';
       const savedSpendRule = localStorage.getItem('northrunway_spending_rule_v1');
       if (savedSpendRule === 'auto' || savedSpendRule === 'guyton_klinger' || savedSpendRule === 'crash_trim_10' || savedSpendRule === 'rigid') {
         this.spendingRuleOverride = savedSpendRule;
@@ -419,7 +474,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       // Always default to smooth Density Fan (Median + 95% Band) unless user switches in-session
       this.burndownViewMode = 'density';
       if (typeof s.showSpaghettiPaths === 'boolean') this.showSpaghettiPaths = s.showSpaghettiPaths;
-      if (s.chartVisualMode === 'lines' || s.chartVisualMode === 'heatmap') this.chartVisualMode = s.chartVisualMode;
+      if (typeof s.showHeatmap === 'boolean') this.showHeatmap = s.showHeatmap;
+      if (typeof s.showLines === 'boolean') this.showLines = s.showLines;
       if (s.dollarMode === 'real' || s.dollarMode === 'nominal') this.dollarMode = s.dollarMode;
       if (typeof s.safetySliderVal === 'number') this.safetySliderVal = Math.max(0, Math.min(100, s.safetySliderVal));
       if (typeof s.safetySliderActive === 'boolean') this.safetySliderActive = s.safetySliderActive;
@@ -477,7 +533,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         densityHorizonMode: this.densityHorizonMode,
         densityYScale: this.densityYScale,
         showSpaghettiPaths: this.showSpaghettiPaths,
-        chartVisualMode: this.chartVisualMode,
+        showHeatmap: this.showHeatmap,
+      showLines: this.showLines,
         dollarMode: this.dollarMode,
         safetySliderVal: this.safetySliderVal,
         safetySliderActive: this.safetySliderActive,
@@ -1292,6 +1349,24 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.currentEpisode = 0;
     this.latestAvgLifespan = 0;
 
+    const preCacheKey = this.computeEvalCacheKey();
+    const cached = this.loadCachedEval(preCacheKey);
+    if (cached && cached.result?.densityCloud) {
+      this.tfsaEtf = cached.tfsaEtf || this.tfsaEtf;
+      this.rrspEtf = cached.rrspEtf || this.rrspEtf;
+      this.margEtf = cached.margEtf || this.margEtf;
+      if (cached.unifiedResult) this.unifiedResult = cached.unifiedResult;
+      this.result = cached.result;
+      this.pathComparison = cached.result.pathComparison;
+      this.sharedService.setHasSurplus((cached.result.rlStats?.successRate ?? 0) >= 0.85);
+      this.buildCombinedAnnualRows();
+      this.progressPct = 100;
+      this.isTraining = false;
+      this.mcRefiningActive = false;
+      setTimeout(() => this.renderCharts(), 15);
+      return;
+    }
+
     // Pick winning ETF mix FIRST so burndown simulation immediately uses the exact current winner
     this.runTargetGoalOptimizer();
     const cfg = this.getCurrentConfig();
@@ -1418,6 +1493,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.pathComparison = chosenEval.pathComparison;
       this.buildCombinedAnnualRows();
       this.recordCurrentRun();
+      this.saveCachedEval(preCacheKey, chosenEval);
     } catch (err) {
       console.error('RL evaluation failed:', err);
     } finally {
@@ -1502,6 +1578,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         if (converged || isLast) {
           this.buildCombinedAnnualRows();
           this.renderBurndownChart();
+          this.saveCachedEval(this.computeEvalCacheKey(), this.result);
           break;
         }
       } catch {
@@ -1546,9 +1623,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
-  toggleChartVisualMode(): void {
-    this.chartVisualMode = this.chartVisualMode === 'heatmap' ? 'lines' : 'heatmap';
-    try { localStorage.setItem('northrunway_chart_visual_mode_v1', this.chartVisualMode); } catch {}
+  toggleHeatmap(): void {
+    this.showHeatmap = !this.showHeatmap;
+    try { localStorage.setItem('northrunway_show_heatmap_v1', this.showHeatmap ? '1' : '0'); } catch {}
+    this.saveRlSettings();
+    this.renderBurndownChart();
+  }
+
+  toggleLines(): void {
+    this.showLines = !this.showLines;
+    try { localStorage.setItem('northrunway_show_lines_v1', this.showLines ? '1' : '0'); } catch {}
+    this.saveRlSettings();
     this.renderBurndownChart();
   }
 
@@ -1754,16 +1839,17 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const clampBand = (arr: number[]) =>
         effectiveScale === 'logarithmic' ? arr.map(v => Math.max(dynamicLogMin, v)) : arr;
 
-      const isHeat = this.chartVisualMode === 'heatmap';
-      const showP10Dots = !isHeat || selTail.pct <= 10;
-      const showP025Dots = !isHeat || selTail.pct <= 2.5;
-      // 3-tier line thickness hierarchy: Median (3.2px solid) > P90/P10 (2.0px) > P97.5/P2.5 (1.0px)
+      const isHeat = this.showHeatmap;
+      const showLn = this.showLines;
+      const showP10Dots = showLn || !isHeat || selTail.pct <= 10;
+      const showP025Dots = showLn || !isHeat || selTail.pct <= 2.5;
+      // Independent Heatmap + Lines toggles (both may be ON simultaneously)
       datasets.push({
         label: `Best (${bestModelLabel}) — Median`,
         data: clampBand(p50Line),
-        borderColor: isHeat ? 'rgba(255, 255, 255, 0.85)' : '#3b82f6',
+        borderColor: !showLn ? (isHeat ? 'rgba(255, 255, 255, 0.72)' : 'transparent') : (isHeat ? 'rgba(255, 255, 255, 0.92)' : '#3b82f6'),
         backgroundColor: 'transparent',
-        borderWidth: isHeat ? 1.8 : 3.2,
+        borderWidth: !showLn ? (isHeat ? 1.4 : 0) : (isHeat ? 2.2 : 3.2),
         tension: 0.35,
         pointRadius: 0,
         pointHoverRadius: 5,
@@ -1772,9 +1858,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       datasets.push({
         label: 'Top 10% (P90)',
         data: clampBand(q90),
-        borderColor: isHeat ? 'transparent' : 'rgba(96, 165, 250, 0.78)',
+        borderColor: !showLn ? 'transparent' : (isHeat ? 'rgba(236, 239, 244, 0.65)' : 'rgba(96, 165, 250, 0.78)'),
         borderDash: [4, 3],
-        borderWidth: isHeat ? 0 : 2.0,
+        borderWidth: !showLn ? 0 : (isHeat ? 1.5 : 2.0),
         pointRadius: 0,
         pointHoverRadius: showP10Dots ? 4 : 0,
         fill: false,
@@ -1784,22 +1870,22 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       datasets.push({
         label: 'Bottom 10% (P10)',
         data: clampBand(q10),
-        borderColor: isHeat ? 'transparent' : 'rgba(96, 165, 250, 0.78)',
-        backgroundColor: isHeat ? 'transparent' : 'rgba(59, 130, 246, 0.14)',
+        borderColor: !showLn ? 'transparent' : (isHeat ? 'rgba(236, 239, 244, 0.65)' : 'rgba(96, 165, 250, 0.78)'),
+        backgroundColor: (!showLn || isHeat) ? 'transparent' : 'rgba(59, 130, 246, 0.14)',
         borderDash: [4, 3],
-        borderWidth: isHeat ? 0 : 2.0,
+        borderWidth: !showLn ? 0 : (isHeat ? 1.5 : 2.0),
         pointRadius: 0,
         pointHoverRadius: showP10Dots ? 4 : 0,
-        fill: isHeat ? false : '-1',
+        fill: (!showLn || isHeat) ? false : '-1',
         tension: 0.35,
         order: 6
       });
       datasets.push({
         label: 'Top 2.5% (P97.5)',
         data: clampBand(q975),
-        borderColor: isHeat ? 'transparent' : `rgba(${bandRgb}, 0.36)`,
+        borderColor: !showLn ? 'transparent' : (isHeat ? 'rgba(236, 239, 244, 0.38)' : `rgba(${bandRgb}, 0.36)`),
         borderDash: [6, 5],
-        borderWidth: isHeat ? 0 : 1.0,
+        borderWidth: !showLn ? 0 : 1.0,
         pointRadius: 0,
         pointHoverRadius: showP025Dots ? 3 : 0,
         fill: false,
@@ -1809,13 +1895,13 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       datasets.push({
         label: 'Bottom 2.5% (P2.5)',
         data: clampBand(q025),
-        borderColor: isHeat ? 'transparent' : `rgba(${bandRgb}, 0.36)`,
-        backgroundColor: isHeat ? 'transparent' : `rgba(${bandRgb}, 0.08)`,
+        borderColor: !showLn ? 'transparent' : (isHeat ? 'rgba(236, 239, 244, 0.38)' : `rgba(${bandRgb}, 0.36)`),
+        backgroundColor: (!showLn || isHeat) ? 'transparent' : `rgba(${bandRgb}, 0.08)`,
         borderDash: [6, 5],
-        borderWidth: isHeat ? 0 : 1.0,
+        borderWidth: !showLn ? 0 : 1.0,
         pointRadius: 0,
         pointHoverRadius: showP025Dots ? 3 : 0,
-        fill: isHeat ? false : '-1',
+        fill: (!showLn || isHeat) ? false : '-1',
         tension: 0.35,
         order: 11
       });
@@ -2018,7 +2104,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         plugins: [{
           id: 'densityHeatmapOverlay',
           beforeDatasetsDraw: (chart: any) => {
-            if (this.chartVisualMode !== 'heatmap') return;
+            if (!this.showHeatmap) return;
             const xScale = chart.scales?.x;
             const yScale = chart.scales?.y;
             const area = chart.chartArea;
@@ -2144,14 +2230,6 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             const boxY = area.top + 6;
             const legX = boxX + padX;
             const legY = boxY + padY;
-            c.fillStyle = 'rgba(15, 23, 42, 0.72)';
-            c.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-            c.lineWidth = 1;
-            c.beginPath();
-            if (typeof c.roundRect === 'function') c.roundRect(boxX, boxY, boxW, boxH, 5);
-            else c.rect(boxX, boxY, boxW, boxH);
-            c.fill();
-            c.stroke();
             const grad = c.createLinearGradient(legX, 0, legX + legW, 0);
             grad.addColorStop(0.00, 'rgba(127, 29, 79, 0.85)');
             grad.addColorStop(0.16, 'rgba(49, 46, 129, 0.88)');
