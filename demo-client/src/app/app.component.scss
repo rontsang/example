@@ -179,7 +179,7 @@ app-userinput {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  position: sticky;
+  position: static;
   top: 12px;
 }
 
@@ -428,3 +428,28 @@ app-displaywindow {
 .theme-option.active { background: rgba(59,130,246,0.16); border-color: rgba(96,165,250,0.45); font-weight: 600; }
 .theme-swatches { display: inline-flex; gap: 2px; }
 .theme-swatches .sw { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.18); }
+.input-col-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 380px;
+  min-width: 0;
+}
+.input-col-pane app-userinput {
+  width: 100%;
+}
+.col-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #88c0d0;
+  margin: 0 0 8px 2px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.full-width-page .input-col-pane {
+  display: none;
+}
+.full-width-page .col-section-label {
+  display: none;
+}
