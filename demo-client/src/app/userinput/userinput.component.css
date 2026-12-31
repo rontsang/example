@@ -1285,3 +1285,30 @@ form label.safety-checkbox-label {
   align-self: flex-start;
   text-align: left;
 }
+
+.sidebar-safety-slider {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sss-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.sss-end {
+  color: #8f8c85;
+}
+.sss-mode {
+  color: #eceff4;
+  font-weight: 600;
+}
+.sss-range {
+  width: 100%;
+  cursor: pointer;
+  accent-color: #3b82f6;
+}

@@ -554,6 +554,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.sharedService.safetySlider$.subscribe(val => {
+      if (this.safetySliderVal !== val) {
+        this.onSafetySliderInput(val);
+      }
+    });
     this.sharedService.dollarMode$.subscribe(mode => {
       if (this.dollarMode !== mode) {
         this.dollarMode = mode;

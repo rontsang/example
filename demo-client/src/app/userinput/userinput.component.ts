@@ -90,6 +90,24 @@ export class UserInputComponent implements OnInit, OnDestroy {
   showIncomeNotes: boolean = false;
   incomeStreams: { label: string; amount: number }[] = [];
   collapsedCards: Record<string, boolean> = {};
+  safetySliderVal = 50;
+  get safetyProfileLabel(): string {
+    const v = this.safetySliderVal;
+    if (v <= 10) return 'Max Growth';
+    if (v <= 30) return 'Growth';
+    if (v <= 60) return 'Balanced';
+    if (v <= 85) return 'Protective';
+    return 'Conservative';
+  }
+  onSidebarSafetySlider(rawVal: string | number): void {
+    const v = Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
+    this.safetySliderVal = v;
+    try {
+      localStorage.setItem('northrunway_safety_slider_v1', String(v));
+      localStorage.setItem('northrunway_safety_slider_active_v1', '1');
+    } catch {}
+    this.sharedService.setSafetySlider(v);
+  }
   private isOptimizerView = true;
 
   get incomeStreamsTotal(): number {
@@ -302,6 +320,9 @@ export class UserInputComponent implements OnInit, OnDestroy {
     });}
 
   ngOnInit(): void {
+    this.sharedService.safetySlider$.subscribe(v => {
+      this.safetySliderVal = v;
+    });
     this.sharedService.currentView$.subscribe(view => {
       this.isDeterministicView = view === 'graph' || view === 'table';
       this.isOptimizerView = view === 'graph' || view === 'table' || view === 'rl-optimizer';

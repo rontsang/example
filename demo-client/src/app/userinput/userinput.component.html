@@ -319,6 +319,15 @@
     </div>
     </div>
 
+    <div class="sidebar-safety-slider">
+      <div class="sss-head">
+        <span class="sss-end">Growth</span>
+        <span class="sss-mode">{{ safetyProfileLabel }}</span>
+        <span class="sss-end">Conservative</span>
+      </div>
+      <input type="range" class="sss-range" min="0" max="100" step="1" [value]="safetySliderVal" (input)="onSidebarSafetySlider($any($event.target).value)">
+    </div>
+
     <div class="safety-floor-section">
       <div class="safety-floor-header">
         <label class="safety-checkbox-label">

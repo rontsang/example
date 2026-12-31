@@ -14,6 +14,8 @@ export class SharedService {
   private hasSurplusSource = new BehaviorSubject<boolean>(false);
   private dollarModeSource = new BehaviorSubject<'real' | 'nominal'>(this.getInitialDollarMode());
   dollarMode$ = this.dollarModeSource.asObservable();
+  private safetySliderSource = new BehaviorSubject<number>(this.getInitialSafetySlider());
+  safetySlider$ = this.safetySliderSource.asObservable();
   hasSurplus$ = this.hasSurplusSource.asObservable();
 
   setHasSurplus(value: boolean) {
@@ -98,6 +100,23 @@ export class SharedService {
       }
     } catch {}
     return 'real';
+  }
+
+  private getInitialSafetySlider(): number {
+    try {
+      const saved = localStorage.getItem('northrunway_safety_slider_v1');
+      if (saved !== null && !isNaN(Number(saved))) {
+        return Math.max(0, Math.min(100, Math.round(Number(saved))));
+      }
+    } catch {}
+    return 50;
+  }
+
+  setSafetySlider(val: number) {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    if (this.safetySliderSource.value !== clamped) {
+      this.safetySliderSource.next(clamped);
+    }
   }
 
   setDollarMode(mode: 'real' | 'nominal') {
