@@ -399,6 +399,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         rrspEtf: this.rrspEtf,
         margEtf: this.margEtf,
         unifiedResult: this.unifiedResult,
+        goalResult: this.goalResult,
+        legacyResult: this.legacyResult,
         result: compact
       };
       localStorage.setItem(this.EVAL_CACHE_KEY, JSON.stringify(entry));
@@ -1355,6 +1357,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.rrspEtf = cached.rrspEtf || this.rrspEtf;
       this.margEtf = cached.margEtf || this.margEtf;
       if (cached.unifiedResult) this.unifiedResult = cached.unifiedResult;
+      if (cached.goalResult) this.goalResult = cached.goalResult;
+      if (cached.legacyResult) this.legacyResult = cached.legacyResult;
+      if (!this.goalResult || !this.legacyResult) {
+        this.runTargetGoalOptimizer();
+      }
       this.result = cached.result;
       this.pathComparison = cached.result.pathComparison;
       this.sharedService.setHasSurplus((cached.result.rlStats?.successRate ?? 0) >= 0.85);
