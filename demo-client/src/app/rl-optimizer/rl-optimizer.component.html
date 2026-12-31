@@ -93,7 +93,7 @@
             </div>
             <span class="bell-med-pill">Median <strong>{{ hoveredYearReadout.median }}</strong></span>
           </div>
-          <svg class="bell-curve-svg" viewBox="0 0 640 58" preserveAspectRatio="xMidYMid meet" aria-label="Outcome probability bell curve">
+          <svg class="bell-curve-svg" viewBox="0 0 640 86" preserveAspectRatio="xMidYMid meet" aria-label="Outcome probability bell curve">
             <defs>
               <linearGradient id="nrBellFill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="640" y2="0">
                 <stop [attr.offset]="bellGradTailLeftPct"  stop-color="#9f1239" stop-opacity="0.72" />
@@ -115,20 +115,16 @@
             <path [attr.d]="bellCurveStrokePath" fill="none" stroke="url(#nrBellStroke)" stroke-width="1.8" stroke-linecap="round" />
             <g *ngFor="let m of bellCurveMarkers">
               <line [attr.x1]="m.dotX" [attr.y1]="m.dotY" [attr.x2]="m.dotX" y2="54" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.85)' : 'rgba(255,255,255,0.22)'" [attr.stroke-width]="m.key === 'median' ? 1.4 : 1" [attr.stroke-dasharray]="m.key === 'median' ? '3 2' : 'none'" />
+              <line [attr.x1]="m.dotX" y1="54" [attr.x2]="m.labelX" y2="59.5" [attr.stroke]="m.key === 'median' ? 'rgba(254,240,138,0.65)' : 'rgba(255,255,255,0.24)'" stroke-width="0.9" />
               <circle [attr.cx]="m.dotX" [attr.cy]="m.dotY" [attr.r]="m.key === 'median' ? 3.8 : 2.6" [attr.fill]="m.color" stroke="#1f2430" stroke-width="1" />
+              <text [attr.x]="m.labelX" y="69" text-anchor="middle" class="bell-val" [attr.fill]="m.color">{{ hoveredYearReadout[m.key] }}</text>
+              <text [attr.x]="m.labelX" y="81" text-anchor="middle" class="bell-pct">{{ m.pct }}</text>
             </g>
           </svg>
-          <div class="bell-legend-row">
-            <div class="bell-legend-item" *ngFor="let m of bellCurveMarkers">
-              <span class="bell-legend-dot" [style.background]="m.color"></span>
-              <span class="bell-legend-val" [style.color]="m.color">{{ hoveredYearReadout[m.key] }}</span>
-              <span class="bell-legend-pct">{{ m.pct }}</span>
-            </div>
-          </div>
         </div>
       </div>
       <!-- Optimized Allocation and Withdrawal Plan -->
-      <div class="chart-box" style="height: auto;">
+      <div class="chart-box" style="height: auto; max-height: none; overflow: visible;">
         <div class="chart-toolbar">
           <span>Optimized Allocation and Withdrawal Plan</span>
         </div>
