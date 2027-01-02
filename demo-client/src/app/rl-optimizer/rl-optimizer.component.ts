@@ -427,7 +427,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v6';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v7';
 
   private computeEvalCacheKey(): string {
     try {
@@ -566,6 +566,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (typeof s.safetySliderVal === 'number') this.safetySliderVal = Math.max(0, Math.min(100, s.safetySliderVal));
       if (typeof s.safetySliderActive === 'boolean') this.safetySliderActive = s.safetySliderActive;
       if (typeof s.tailWorstIdx === 'number') this.tailWorstIdx = Math.max(0, Math.min(this.tailWorstOptions.length - 1, Math.round(s.tailWorstIdx)));
+      try { const tw = localStorage.getItem('northrunway_tail_worst_idx_v1'); if (tw !== null && Number.isFinite(Number(tw))) this.tailWorstIdx = Math.max(0, Math.min(this.tailWorstOptions.length - 1, Math.round(Number(tw)))); } catch {}
       if (s.densityFocusModel) this.densityFocusModel = s.densityFocusModel;
       if (s.densityHorizonMode) this.densityHorizonMode = s.densityHorizonMode;
       if (savedYScale !== 'linear' && savedYScale !== 'logarithmic' && (s.densityYScale === 'linear' || s.densityYScale === 'logarithmic')) this.densityYScale = s.densityYScale;
@@ -1844,8 +1845,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   }
 
   onLegacyPlanningChange(): void { this.annualGiftAmount = Math.max(0, Math.round(Number(this.annualGiftAmount) || 0)); this.estateFreezeAge = Math.max(Math.round(Number(this.currentAge) || 35), Math.min(Math.round(Number(this.lifeExpectancy) || 80), Math.round(Number(this.estateFreezeAge) || 55))); try { localStorage.setItem('northrunway_legacy_planning_v1', JSON.stringify({ enableAnnualGifting: this.enableAnnualGifting, annualGiftAmount: this.annualGiftAmount, enableEstateFreeze: this.enableEstateFreeze, estateFreezeAge: this.estateFreezeAge })); } catch {} }
+  private _legacyImpactCache: { key: string; val: any } | null = null;
   applyOptimalFreezeAge(): void { const opt = this.legacyPlanningImpact.optimalFreezeAge; if (opt > 0) { this.estateFreezeAge = opt; this.onLegacyPlanningChange(); } }
   get legacyPlanningImpact(): { giftTotalContributed: number; giftCompoundedValue: number; giftTaxSaved: number; freezeYears: number; freezeTaxSaved: number; holdcoFees: number; netBenefit: number; adjustedHeirsTotal: number; adjustedTerminalTax: number; optimalFreezeAge: number; optimalFreezeNet: number; trustRolloutFees: number } {
+    const cacheKey = `${this.legacyResult?.bestPlan?.p50HeirsReceived ?? 0}|${this.legacyResult?.bestPlan?.p50TerminalTax ?? 0}|${this.enableAnnualGifting}|${this.annualGiftAmount}|${this.enableEstateFreeze}|${this.estateFreezeAge}|${this.currentAge}|${this.lifeExpectancy}|${this.densityFocusModel}|${this.protectPrincipalP10}|${this.safetyFloorAmount}`;
+    if (this._legacyImpactCache && this._legacyImpactCache.key === cacheKey) return this._legacyImpactCache.val;
     const zero = { giftTotalContributed: 0, giftCompoundedValue: 0, giftTaxSaved: 0, freezeYears: 0, freezeTaxSaved: 0, holdcoFees: 0, netBenefit: 0, adjustedHeirsTotal: this.legacyResult?.bestPlan.p50HeirsReceived ?? 0, adjustedTerminalTax: this.legacyResult?.bestPlan.p50TerminalTax ?? 0, optimalFreezeAge: Math.round(Number(this.estateFreezeAge) || 55), optimalFreezeNet: 0, trustRolloutFees: 0 };
     if (!this.legacyResult) return zero;
     const bp = this.legacyResult.bestPlan;
@@ -1899,7 +1903,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     }
     const totalTaxSaved = giftTaxSaved + freezeTaxSaved;
     const netBenefit = totalTaxSaved - holdcoFees - trustRolloutFees;
-    return { giftTotalContributed, giftCompoundedValue, giftTaxSaved, freezeYears, freezeTaxSaved, holdcoFees, netBenefit, adjustedHeirsTotal: Math.max(0, Math.round(bp.p50HeirsReceived + netBenefit)), adjustedTerminalTax: Math.max(0, Math.round(bp.p50TerminalTax - totalTaxSaved)), optimalFreezeAge, optimalFreezeNet, trustRolloutFees };
+    const out = { giftTotalContributed, giftCompoundedValue, giftTaxSaved, freezeYears, freezeTaxSaved, holdcoFees, netBenefit, adjustedHeirsTotal: Math.max(0, Math.round(bp.p50HeirsReceived + netBenefit)), adjustedTerminalTax: Math.max(0, Math.round(bp.p50TerminalTax - totalTaxSaved)), optimalFreezeAge, optimalFreezeNet, trustRolloutFees };
+    this._legacyImpactCache = { key: cacheKey, val: out };
+    return out;
   }
   get legacySplitPcts(): { heirs: number; charity: number; tax: number } {
     if (!this.legacyResult) return { heirs: 0, charity: 0, tax: 0 };
@@ -1938,7 +1944,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       floorLockAmount: this.protectPrincipalP10 && this.inputData?.floorLockGuardrail
         ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0)
         : 0,
-      dynamicBudgetConfig: this.inputData?.dynamicBudgetConfig, spendPctConfig: this.inputData?.spendMode === 'pct' && Number(this.inputData?.spendPctOfNetWorth) > 0
+      dynamicBudgetConfig: this.inputData?.dynamicBudgetConfig, incomeRecessionConfig: this.inputData?.incomeRecessionConfig, spendPctConfig: this.inputData?.spendMode === 'pct' && Number(this.inputData?.spendPctOfNetWorth) > 0
         ? {
             pct: Number(this.inputData.spendPctOfNetWorth),
             minAmount: Math.max(0, Number(this.inputData?.spendMinAmount) || 0),
@@ -1952,6 +1958,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             years: Math.max(1, Math.min(30, Number(this.inputData?.backToWorkYears) || 10)),
             annualIncome: Math.max(0, Number(String(this.inputData?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0),
             triggerBalance: ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(this.inputData?.backToWorkCrashPct) || 20)) / 100),
+            recoverBalance: ((Number(String(this.inputData?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(this.inputData?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((this.inputData?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(this.inputData?.backToWorkRecoverPct) || 100)) : 100) / 100),
             startAge: curAge,
             untilRecovery: true
           }
@@ -2389,6 +2396,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   onTailWorstChange(idx: number): void {
     this.tailWorstIdx = Math.max(0, Math.min(this.tailWorstOptions.length - 1, Math.round(Number(idx) || 0)));
+    try { localStorage.setItem('northrunway_tail_worst_idx_v1', String(this.tailWorstIdx)); } catch {}
     this.saveRlSettings();
     this.renderBurndownChart();
   }
@@ -2944,7 +2952,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               sigUpPts[i] = Math.max(4, Math.abs(yM - y90) / 1.28, Math.abs(yM - y975) / 1.96);
               sigDnPts[i] = Math.max(4, Math.abs(y10 - yM) / 1.28, Math.abs(y025 - yM) / 1.96);
               // Exact 0.1% lower-tail screen Y (z = 3.090 below median)
-              yP01Pts[i] = Math.min(plotH - 1, yM + sigDnPts[i] * selTail.z);
+              yP01Pts[i] = Math.min(plotH - 1, Math.max(yM, yScale.getPixelForValue(effectiveScale === 'logarithmic' ? Math.max(dynamicLogMin, computeTailVal(Number(p50Arr[i]) || 0, Number(q10Arr[i]) || 0, Number(q025Arr[i]) || 0)) : computeTailVal(Number(p50Arr[i]) || 0, Number(q10Arr[i]) || 0, Number(q025Arr[i]) || 0)) - area.top));
             }
 
             // Smooth thermal color LUT (256 entries) including deep crimson/violet 0.1%–1% tail glow
@@ -2984,7 +2992,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
               const sf = f * f * (3 - 2 * f);
               const yM = yMedPts[i0] + (yMedPts[i1] - yMedPts[i0]) * sf;
               const sUp = sigUpPts[i0] + (sigUpPts[i1] - sigUpPts[i0]) * sf;
-              const sDn = sigDnPts[i0] + (sigDnPts[i1] - sigDnPts[i0]) * sf;
+              const yP01 = yP01Pts[i0] + (yP01Pts[i1] - yP01Pts[i0]) * sf; const sDn = Math.max(2, (yP01 - yM) / Math.max(0.5, selTail.z));
 
               for (let by = 0; by < bufH; by++) {
                 const yPlot = ((by + 0.5) / bufH) * plotH;
@@ -3217,8 +3225,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
                 c.textAlign = 'right';
                 c.fillStyle = '#fbbf24';
                 const tailTxt = Number.isInteger(selTail.pct) ? `${selTail.pct}%` : `${selTail.pct.toFixed(1)}%`;
-                c.fillText(`${lowTxt} (Max DD -`, area.left - 8, yLowLabel - 6);
-                c.fillText(`Bottom ${tailTxt} case)`, area.left - 8, yLowLabel + 6);
+                c.fillText(`${lowTxt} (Worst ${tailTxt} DD)`, area.left - 8, yLowLabel);
+
                 c.restore();
               }
             }
@@ -3685,6 +3693,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           y: {
             stacked: true,
             beginAtZero: true,
+            grace: '24%',
             title: { display: false, text: this.dollarMode === 'real' ? "Today's $" : 'Future $', color: '#bababa' },
             ticks: {
               color: '#a3a09a',
@@ -3856,6 +3865,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           },
           y: {
             beginAtZero: true,
+            grace: '24%',
             title: { display: true, text: 'Years Survived', color: '#bababa' },
             ticks: { color: '#a3a09a' },
             grid: { color: 'rgba(255, 255, 255, 0.06)' }
@@ -3982,6 +3992,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           },
           y: {
             beginAtZero: true,
+            grace: '24%',
             max: 100,
             title: { display: true, text: 'Probability of Reaching Target (%)', color: '#bababa' },
             ticks: {
