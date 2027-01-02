@@ -1463,7 +1463,7 @@ export function optimizeUnifiedStrategy(params: UnifiedOptimizerParams): Unified
       tfsaEtf: t,
       rrspEtf: r,
       margEtf: m,
-      cashWedgeYears: 2,
+      cashWedgeYears: 1,
       rrspMeltdownCap: 55000,
       spendingRule: params.forcedSpendingRule ?? 'crash_trim_10',
       glidepathMode: 'static'
@@ -1474,7 +1474,7 @@ export function optimizeUnifiedStrategy(params: UnifiedOptimizerParams): Unified
       tfsaEtf: t,
       rrspEtf: r,
       margEtf: m,
-      cashWedgeYears: 2,
+      cashWedgeYears: 1,
       rrspMeltdownCap: 55000,
       spendingRule: params.forcedSpendingRule ?? 'guyton_klinger',
       glidepathMode: 'bond_tent'
