@@ -34,6 +34,7 @@ export interface SimulationInputLog {
     tailRiskShield: boolean;
     backToWork: boolean;
     inflationAdjusted: boolean;
+    incomeIndexed?: boolean;
     rrspMeltdownMode: string;
   };
   eventsCount: number;

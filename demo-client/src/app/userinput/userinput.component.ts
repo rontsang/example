@@ -83,13 +83,104 @@ export class UserInputComponent implements OnInit, OnDestroy {
   showLegacyControls = false;
   extraSafetyRules: { amount: number; worstPct: number }[] = [];
   lifeEvents: { id: string; label: string; startAge: number; endAge: number; annualAmount: number; enabled?: boolean }[] = [];
-  spendMode: 'amount' | 'pct' = 'amount';
+  spendMode: 'amount' | 'pct' | 'budget' = 'amount';
   spendPctOfNetWorth: number = 4.0;
   spendMinAmount: number = 50000;
   spendMaxAmount: number = 250000;
   spendLimitsEnabled: boolean = true;
   spendDynamicPct: boolean = false;
   spendDynamicAggro: number = 25;
+  budgetDrawerOpen: boolean = false;
+  budgetDynamicEnabled: boolean = false;
+  budgetLeanNwM: number = 1.5;
+  budgetNormalNwM: number = 2.0;
+  budgetFatNwM: number = 5.0;
+  get budgetTrackMaxM(): number { return Math.max(10, Math.ceil(this.budgetFatNwM / 2) * 2 + 2); }
+  budgetDotPct(val: number): number { return Math.max(2, Math.min(98, (val / Math.max(1, this.budgetTrackMaxM)) * 100)); }
+  startDragBudgetDot(which: 'lean' | 'normal' | 'fat', ev: PointerEvent, trackEl: HTMLElement): void {
+    ev.preventDefault();
+    const rect = trackEl.getBoundingClientRect();
+    const maxM = this.budgetTrackMaxM;
+    const onMove = (me: PointerEvent) => {
+      const frac = Math.max(0, Math.min(1, (me.clientX - rect.left) / Math.max(1, rect.width)));
+      const v = Math.max(0.1, Math.round(frac * maxM * 10) / 10);
+      if (which === 'lean') this.budgetLeanNwM = Math.min(v, this.budgetNormalNwM);
+      else if (which === 'normal') this.budgetNormalNwM = Math.max(this.budgetLeanNwM, Math.min(v, this.budgetFatNwM));
+      else this.budgetFatNwM = Math.max(this.budgetNormalNwM, v);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      this.onBudgetDynamicChange();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+  onBudgetDynamicChange(): void {
+    this.budgetLeanNwM = Math.max(0.1, Number(this.budgetLeanNwM) || 1.5);
+    this.budgetNormalNwM = Math.max(this.budgetLeanNwM, Number(this.budgetNormalNwM) || this.budgetLeanNwM);
+    this.budgetFatNwM = Math.max(this.budgetNormalNwM, Number(this.budgetFatNwM) || this.budgetNormalNwM);
+    try { localStorage.setItem('northrunway_budget_dynamic_v1', JSON.stringify({ enabled: this.budgetDynamicEnabled, leanNwM: this.budgetLeanNwM, normalNwM: this.budgetNormalNwM, fatNwM: this.budgetFatNwM })); } catch {}
+    this.emitCombinedInputData();
+  }
+  budgetViewMode: 'monthly' | 'annual' = 'monthly';
+  budgetCategoryModes: Record<string, 'monthly' | 'annual'> = { travel: 'annual', insurance: 'annual' };
+  getCatMode(key: string): 'monthly' | 'annual' { return this.budgetCategoryModes[key] || this.budgetViewMode; }
+  toggleCatMode(key: string): void { this.budgetCategoryModes[key] = this.getCatMode(key) === 'monthly' ? 'annual' : 'monthly'; try { localStorage.setItem('northrunway_budget_cat_modes_v1', JSON.stringify(this.budgetCategoryModes)); } catch {} }
+  setBudgetViewMode(mode: 'monthly' | 'annual'): void { this.budgetViewMode = mode; this.budgetCategories.forEach(c => this.budgetCategoryModes[c.key] = mode); try { localStorage.setItem('northrunway_budget_mode_v1', mode); localStorage.setItem('northrunway_budget_cat_modes_v1', JSON.stringify(this.budgetCategoryModes)); } catch {} }
+  getBudgetDisplayVal(tier: 'lean' | 'normal' | 'fat', key: string): number { const mo = Math.max(0, Number(this.spendingBudgets[tier]?.[key]) || 0); return this.getCatMode(key) === 'annual' ? Math.round(mo * 12) : Math.round(mo); }
+  setBudgetDisplayVal(tier: 'lean' | 'normal' | 'fat', key: string, raw: any): void { const n = Math.max(0, Number(raw) || 0); this.spendingBudgets[tier][key] = this.getCatMode(key) === 'annual' ? n / 12 : n; this.onBudgetItemChange(); }
+  activeBudgetTier: 'lean' | 'normal' | 'fat' = 'normal';
+  budgetCategories: { key: string; label: string; placeholder: string; custom?: boolean }[] = [
+    { key: 'mortgage', label: 'Mortgage / Rent', placeholder: 'e.g. Housing, prop tax' },
+    { key: 'food', label: 'Groceries / Food', placeholder: 'e.g. Costco, household' },
+    { key: 'dining', label: 'Dining Out', placeholder: 'e.g. Restaurants, coffee' },
+    { key: 'car', label: 'Car / Transit', placeholder: 'e.g. Payment, maint.' },
+    { key: 'gas', label: 'Gas / EV', placeholder: 'e.g. Fuel, charging' },
+    { key: 'insurance', label: 'Insurance', placeholder: 'e.g. Auto, home, health' },
+    { key: 'utilities', label: 'Utilities / Net', placeholder: 'e.g. Hydro, phone, fiber' },
+    { key: 'travel', label: 'Travel & Fun', placeholder: 'e.g. Flights, hobbies' },
+    { key: 'misc', label: 'Misc / Buffer', placeholder: 'e.g. Gifts, repairs' }
+  ];
+  spendingBudgets: Record<'lean' | 'normal' | 'fat', Record<string, number>> = {
+    lean:   { mortgage: 1800, food: 600, dining: 150, car: 250, gas: 120, insurance: 280, utilities: 250, travel: 200, misc: 200 },
+    normal: { mortgage: 2500, food: 850, dining: 400, car: 450, gas: 200, insurance: 350, utilities: 320, travel: 600, misc: 350 },
+    fat:    { mortgage: 3500, food: 1200, dining: 800, car: 850, gas: 300, insurance: 480, utilities: 420, travel: 1500, misc: 750 }
+  };
+  toggleBudgetDrawer(): void { this.budgetDrawerOpen = !this.budgetDrawerOpen; try { localStorage.setItem('northrunway_budget_open_v1', this.budgetDrawerOpen ? '1' : '0'); } catch {} }
+  setBudgetTier(tier: 'lean' | 'normal' | 'fat'): void { this.activeBudgetTier = tier; try { localStorage.setItem('northrunway_budget_tier_v1', tier); } catch {} }
+  onBudgetItemChange(): void { try { localStorage.setItem('northrunway_spending_budgets_v1', JSON.stringify(this.spendingBudgets)); localStorage.setItem('northrunway_budget_categories_v1', JSON.stringify(this.budgetCategories)); } catch {} }
+  addBudgetCategory(): void {
+    const key = 'custom_' + Date.now();
+    this.budgetCategories.push({ key, label: 'New Item', placeholder: 'Custom expense', custom: true });
+    this.spendingBudgets.lean[key] = 0; this.spendingBudgets.normal[key] = 0; this.spendingBudgets.fat[key] = 0;
+    this.onBudgetItemChange();
+  }
+  removeBudgetCategory(key: string): void {
+    this.budgetCategories = this.budgetCategories.filter(c => c.key !== key);
+    delete this.spendingBudgets.lean[key]; delete this.spendingBudgets.normal[key]; delete this.spendingBudgets.fat[key];
+    delete this.budgetCategoryModes[key];
+    this.onBudgetItemChange();
+    try { localStorage.setItem('northrunway_budget_cat_modes_v1', JSON.stringify(this.budgetCategoryModes)); } catch {}
+  }
+  budgetMonthlyTotal(tier: 'lean' | 'normal' | 'fat'): number { return Math.round(Object.values(this.spendingBudgets[tier] || {}).reduce((a, b) => a + Math.max(0, Number(b) || 0), 0)); }
+  budgetAnnualTotal(tier: 'lean' | 'normal' | 'fat'): number { return this.budgetMonthlyTotal(tier) * 12; }
+  applyBudgetTierToSpend(tier: 'lean' | 'normal' | 'fat'): void {
+    const annual = this.budgetAnnualTotal(tier);
+    this.userForm.get('amountPerYear')?.setValue(annual);
+    this.setBudgetTier(tier);
+    this.emitCombinedInputData();
+    this.sendForm();
+    this.budgetDrawerOpen = false; try { localStorage.setItem('northrunway_budget_open_v1', '0'); } catch {}
+  }
+  syncBudgetsToMinMax(): void {
+    this.spendMinAmount = this.budgetAnnualTotal('lean');
+    this.spendMaxAmount = Math.max(this.spendMinAmount, this.budgetAnnualTotal('fat'));
+    this.spendLimitsEnabled = true;
+    this.budgetDrawerOpen = false; try { localStorage.setItem('northrunway_budget_open_v1', '0'); } catch {}
+    try { localStorage.setItem('northrunway_spend_min_v1', String(this.spendMinAmount)); localStorage.setItem('northrunway_spend_max_v1', String(this.spendMaxAmount)); localStorage.setItem('northrunway_spend_limits_enabled_v1', '1'); } catch {}
+    this.emitCombinedInputData();
+  }
   get spendDynamicLowPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * (1 - this.spendDynamicAggro / 100)).toFixed(1); }
   get spendDynamicHighPct(): string { return (Math.max(0, Number(this.spendPctOfNetWorth) || 0) * (1 + this.spendDynamicAggro / 100)).toFixed(1); }
   onSpendLimitsEnabledChange(): void {
@@ -109,6 +200,18 @@ export class UserInputComponent implements OnInit, OnDestroy {
   incomeNotes: string = '';
   showIncomeNotes: boolean = false;
   incomeStreams: { label: string; amount: number }[] = [];
+  indexIncomeToInflation: boolean = true;
+  onIncomeInflationChange(): void {
+    try { localStorage.setItem('northrunway_income_inflation_v1', this.indexIncomeToInflation ? '1' : '0'); } catch {}
+    this.emitCombinedInputData();
+  }
+  incomeRecessionTied: boolean = false;
+  incomeRecessionCutPct: number = 30;
+  onIncomeRecessionChange(): void {
+    this.incomeRecessionCutPct = Math.max(0, Math.min(100, Math.round(Number(this.incomeRecessionCutPct) || 0)));
+    try { localStorage.setItem('northrunway_income_recession_v1', JSON.stringify({ tied: this.incomeRecessionTied, cutPct: this.incomeRecessionCutPct })); } catch {}
+    this.emitCombinedInputData();
+  }
   collapsedCards: Record<string, boolean> = {};
   safetySliderVal = 50;
   goalLines: GoalLineItem[] = DEFAULT_GOAL_LINES.map(g => ({ ...g }));
@@ -151,6 +254,56 @@ export class UserInputComponent implements OnInit, OnDestroy {
       localStorage.setItem('northrunway_safety_slider_active_v1', '1');
     } catch {}
     this.sharedService.setSafetySlider(v);
+  }
+  dynamicAggroEnabled = false;
+  dynAggroLowNwM = 1.2;
+  dynAggroMidNwM = 2.0;
+  dynAggroHighNwM = 4.0;
+  dynAggroLowEq = 40;
+  dynAggroMidEq = 75;
+  dynAggroHighEq = 100;
+  onDynamicAggroChange(): void {
+    this.dynAggroLowNwM = Math.max(0.1, Number(this.dynAggroLowNwM) || 0.1);
+    this.dynAggroMidNwM = Math.max(this.dynAggroLowNwM, Number(this.dynAggroMidNwM) || this.dynAggroLowNwM);
+    this.dynAggroHighNwM = Math.max(this.dynAggroMidNwM, Number(this.dynAggroHighNwM) || this.dynAggroMidNwM);
+    this.dynAggroLowEq = Math.max(0, Math.min(100, Math.round(Number(this.dynAggroLowEq) || 0)));
+    this.dynAggroMidEq = Math.max(0, Math.min(100, Math.round(Number(this.dynAggroMidEq) || 0)));
+    this.dynAggroHighEq = Math.max(0, Math.min(100, Math.round(Number(this.dynAggroHighEq) || 0)));
+    try {
+      localStorage.setItem('northrunway_dyn_aggro_v1', JSON.stringify({
+        enabled: this.dynamicAggroEnabled,
+        lowNwM: this.dynAggroLowNwM, midNwM: this.dynAggroMidNwM, highNwM: this.dynAggroHighNwM,
+        lowEq: this.dynAggroLowEq, midEq: this.dynAggroMidEq, highEq: this.dynAggroHighEq
+      }));
+    } catch {}
+    this.emitCombinedInputData();
+  }
+  get dynAggroMaxNwM(): number {
+    return Math.max(5, Math.ceil(this.dynAggroHighNwM * 1.25));
+  }
+  get dynAggroCurvePath(): string {
+    const maxNw = this.dynAggroMaxNwM;
+    const smooth = (t: number) => t * t * (3 - 2 * t);
+    const evalEq = (nw: number): number => {
+      if (nw <= this.dynAggroLowNwM) return this.dynAggroLowEq;
+      if (nw <= this.dynAggroMidNwM) {
+        const t = this.dynAggroMidNwM > this.dynAggroLowNwM ? (nw - this.dynAggroLowNwM) / (this.dynAggroMidNwM - this.dynAggroLowNwM) : 1;
+        return this.dynAggroLowEq + (this.dynAggroMidEq - this.dynAggroLowEq) * smooth(t);
+      }
+      if (nw < this.dynAggroHighNwM) {
+        const t = this.dynAggroHighNwM > this.dynAggroMidNwM ? (nw - this.dynAggroMidNwM) / (this.dynAggroHighNwM - this.dynAggroMidNwM) : 1;
+        return this.dynAggroMidEq + (this.dynAggroHighEq - this.dynAggroMidEq) * smooth(t);
+      }
+      return this.dynAggroHighEq;
+    };
+    const pts: string[] = [];
+    for (let i = 0; i <= 40; i++) {
+      const nw = (i / 40) * maxNw;
+      const x = (i / 40) * 200;
+      const y = 36 - (evalEq(nw) / 100) * 30;
+      pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    return pts.join(' ');
   }
   private isOptimizerView = true;
 
@@ -205,10 +358,21 @@ export class UserInputComponent implements OnInit, OnDestroy {
   }
 
   get spendingHeaderTotal(): number {
+    if (this.spendMode === 'budget' && this.budgetDynamicEnabled) {
+      const nw = this.startingNetWorth;
+      const leanNw = this.budgetLeanNwM * 1_000_000;
+      const normNw = Math.max(leanNw, this.budgetNormalNwM * 1_000_000);
+      const fatNw = Math.max(normNw, this.budgetFatNwM * 1_000_000);
+      const l = this.budgetAnnualTotal('lean'), n = this.budgetAnnualTotal('normal'), f = this.budgetAnnualTotal('fat');
+      if (nw <= leanNw) return l;
+      if (nw <= normNw) return Math.round(l + (n - l) * (normNw > leanNw ? (nw - leanNw) / (normNw - leanNw) : 1));
+      if (nw < fatNw) return Math.round(n + (f - n) * (fatNw > normNw ? (nw - normNw) / (fatNw - normNw) : 1));
+      return f;
+    }
     return Math.max(0, Number(String(this.userForm.get('amountPerYear')?.value ?? 0).replace(/[^0-9.-]/g, '')) || 0);
   }
 
-  setSpendMode(mode: 'amount' | 'pct'): void {
+  setSpendMode(mode: 'amount' | 'pct' | 'budget'): void {
     if (this.spendMode === mode) return;
     this.spendMode = mode;
     const nw = this.startingNetWorth;
@@ -304,6 +468,10 @@ export class UserInputComponent implements OnInit, OnDestroy {
       spendLimitsEnabled: this.spendLimitsEnabled,
       spendDynamicPct: this.spendDynamicPct,
       spendDynamicAggro: this.spendDynamicAggro,
+      dynamicBudgetConfig: this.spendMode === 'budget' && this.budgetDynamicEnabled ? { leanSpend: this.budgetAnnualTotal('lean'), normalSpend: this.budgetAnnualTotal('normal'), fatSpend: this.budgetAnnualTotal('fat'), leanNw: this.budgetLeanNwM * 1_000_000, normalNw: this.budgetNormalNwM * 1_000_000, fatNw: this.budgetFatNwM * 1_000_000 } : undefined,
+      indexIncomeToInflation: this.indexIncomeToInflation,
+      incomeRecessionConfig: this.incomeRecessionTied ? { enabled: true, cutPct: this.incomeRecessionCutPct } : undefined,
+      dynamicAggroConfig: this.dynamicAggroEnabled ? { enabled: true, lowNw: this.dynAggroLowNwM * 1_000_000, midNw: this.dynAggroMidNwM * 1_000_000, highNw: this.dynAggroHighNwM * 1_000_000, lowEq: this.dynAggroLowEq, midEq: this.dynAggroMidEq, highEq: this.dynAggroHighEq } : undefined,
       spendingRuleOverride: this.spendingRuleOverride,
       extraSafetyRules: this.extraSafetyRules.map(r => ({
         amount: Number(r.amount) || 0,
@@ -514,7 +682,7 @@ export class UserInputComponent implements OnInit, OnDestroy {
     } catch {}
     try {
       const savedMode = localStorage.getItem('northrunway_spend_mode_v1');
-      if (savedMode === 'amount' || savedMode === 'pct') this.spendMode = savedMode;
+      if (savedMode === 'amount' || savedMode === 'pct' || savedMode === 'budget') this.spendMode = savedMode;
       const savedLim = localStorage.getItem('northrunway_spend_limits_enabled_v1');
       if (savedLim === '1' || savedLim === '0') this.spendLimitsEnabled = savedLim === '1';
       const savedAgg = Number(localStorage.getItem('northrunway_spend_dynamic_aggro_v1'));
@@ -528,6 +696,26 @@ export class UserInputComponent implements OnInit, OnDestroy {
         this.spendMinAmount = Math.round(Number(savedMinRaw));
       }
       const savedMaxRaw = localStorage.getItem('northrunway_spend_max_v1');
+      try {
+        if (localStorage.getItem('northrunway_budget_open_v1') === '1') this.budgetDrawerOpen = true;
+        const bt = localStorage.getItem('northrunway_budget_tier_v1');
+        const bm = localStorage.getItem('northrunway_budget_mode_v1');
+        if (bm === 'monthly' || bm === 'annual') this.budgetViewMode = bm;
+        const rawCm = localStorage.getItem('northrunway_budget_cat_modes_v1'); if (rawCm) { const pcm = JSON.parse(rawCm); if (pcm && typeof pcm === 'object') this.budgetCategoryModes = pcm; }
+        if (bt === 'lean' || bt === 'normal' || bt === 'fat') this.activeBudgetTier = bt;
+        const rawB = localStorage.getItem('northrunway_spending_budgets_v1');
+        if (rawB) { const pb = JSON.parse(rawB); if (pb?.lean && pb?.normal && pb?.fat) this.spendingBudgets = pb; }
+        const rawCats = localStorage.getItem('northrunway_budget_categories_v1');
+        if (rawCats) { const pc = JSON.parse(rawCats); if (Array.isArray(pc) && pc.length) this.budgetCategories = pc; }
+        const rawBd = localStorage.getItem('northrunway_budget_dynamic_v1');
+        if (rawBd) { const bd = JSON.parse(rawBd); if (typeof bd.enabled === 'boolean') this.budgetDynamicEnabled = bd.enabled; if (Number(bd.leanNwM) > 0) this.budgetLeanNwM = Number(bd.leanNwM); if (Number(bd.normalNwM) > 0) this.budgetNormalNwM = Number(bd.normalNwM); if (Number(bd.fatNwM) > 0) this.budgetFatNwM = Number(bd.fatNwM); }
+        const rawIncInf = localStorage.getItem('northrunway_income_inflation_v1');
+        if (rawIncInf === '0' || rawIncInf === '1') this.indexIncomeToInflation = rawIncInf === '1';
+        const rawIr = localStorage.getItem('northrunway_income_recession_v1');
+        if (rawIr) { const ir = JSON.parse(rawIr); if (typeof ir.tied === 'boolean') this.incomeRecessionTied = ir.tied; if (Number.isFinite(Number(ir.cutPct))) this.incomeRecessionCutPct = Math.max(0, Math.min(100, Math.round(Number(ir.cutPct)))); }
+        const rawDa = localStorage.getItem('northrunway_dyn_aggro_v1');
+        if (rawDa) { const da = JSON.parse(rawDa); if (typeof da.enabled === 'boolean') this.dynamicAggroEnabled = da.enabled; if (Number(da.lowNwM) > 0) this.dynAggroLowNwM = Number(da.lowNwM); if (Number(da.midNwM) > 0) this.dynAggroMidNwM = Number(da.midNwM); if (Number(da.highNwM) > 0) this.dynAggroHighNwM = Number(da.highNwM); if (Number.isFinite(Number(da.lowEq))) this.dynAggroLowEq = Math.max(0, Math.min(100, Math.round(Number(da.lowEq)))); if (Number.isFinite(Number(da.midEq))) this.dynAggroMidEq = Math.max(0, Math.min(100, Math.round(Number(da.midEq)))); if (Number.isFinite(Number(da.highEq))) this.dynAggroHighEq = Math.max(0, Math.min(100, Math.round(Number(da.highEq)))); }
+      } catch {}
       if (savedMaxRaw !== null && Number.isFinite(Number(savedMaxRaw)) && Number(savedMaxRaw) >= 0) {
         this.spendMaxAmount = Math.round(Number(savedMaxRaw));
       }

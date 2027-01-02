@@ -18,6 +18,8 @@ const SCENARIO_KEYS = [
   'userInputFormValues',
   'northrunway_income_streams_v1',
   'northrunway_income_notes_v1',
+  'northrunway_income_inflation_v1',
+  'northrunway_income_recession_v1',
   'northrunway_life_events_v1',
   'northrunway_goals_v1',
   'northrunway_output_strategy_v1',
@@ -35,7 +37,7 @@ const SCENARIO_KEYS = [
   'northrunway_show_heatmap_v1',
   'northrunway_show_lines_v1',
   'northrunway_chart_visual_mode_v1',
-  'northrunway_eval_cache_v9',
+  'northrunway_eval_cache_v10',
   'nestegg_rl_settings_v1'
 ];
 

@@ -435,7 +435,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v9';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v10';
 
   private computeEvalCacheKey(): string {
     try {
@@ -445,7 +445,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         rule: this.spendingRuleOverride,
         sVal: this.safetySliderVal,
         sAct: this.safetySliderActive,
-        scen: this.selectedPathScenario
+        scen: this.selectedPathScenario,
+        incInf: !!this.inputData?.indexIncomeToInflation
       });
       let h = 5381;
       for (let i = 0; i < payload.length; i++) {
@@ -812,7 +813,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const vals = steps
       .map(s => {
         const raw = Number(s.spendingTarget) || 0;
-        return isReal && s.year > 0 ? toRealDollars(raw, s.year, 0.025) : raw;
+        return isReal && s.year > 0 ? toRealDollars(raw, s.year, 0.023) : raw;
       })
       .filter(v => Number.isFinite(v) && v >= 0)
       .sort((a, b) => a - b);
@@ -828,7 +829,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const diff = randTax - optTax;
     if (this.dollarMode === 'real') {
       const midYrs = Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6);
-      return Math.round(diff / Math.pow(1.025, midYrs));
+      return Math.round(diff / Math.pow(1.023, midYrs));
     }
     return Math.round(diff);
   }
@@ -843,8 +844,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const cKey = `${rl.avgLifetimeTaxes}|${rl.avgNetLegacy}|${rnd.avgLifetimeTaxes}|${rnd.avgNetLegacy}|${this.dollarMode}|${this.currentAge}|${this.lifeExpectancy}`;
     if (cKey === this._rlVsRandCacheKey && this._rlVsRandCacheVal) return this._rlVsRandCacheVal;
     const horizon = Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35));
-    const dLife = this.dollarMode === 'real' ? Math.pow(1.025, horizon * 0.6) : 1;
-    const dEnd = this.dollarMode === 'real' ? Math.pow(1.025, horizon) : 1;
+    const dLife = this.dollarMode === 'real' ? Math.pow(1.023, horizon * 0.6) : 1;
+    const dEnd = this.dollarMode === 'real' ? Math.pow(1.023, horizon) : 1;
     const rlLifeAt = (rl.avgLifetimeAfterTax || 0) / dLife;
     const rndLifeAt = (rnd.avgLifetimeAfterTax || 0) / dLife;
     const rlLeg = (rl.avgNetLegacy || 0) / dEnd;
@@ -871,8 +872,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   get taxesSavedRandomTooltip(): string {
     if (!this.result?.randomStats || !this.result?.rlStats) return 'Estimated lifetime taxes saved vs average random withdrawal strategy';
-    const d = this.dollarMode === 'real' ? Math.pow(1.025, Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6)) : 1;
-    const dEnd = this.dollarMode === 'real' ? Math.pow(1.025, Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35))) : 1;
+    const d = this.dollarMode === 'real' ? Math.pow(1.023, Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6)) : 1;
+    const dEnd = this.dollarMode === 'real' ? Math.pow(1.023, Math.max(1, (Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35))) : 1;
     const rTax = (Number(this.result.rlStats.avgLifetimeTaxes) || 0) / d;
     const rndTax = (Number(this.result.randomStats.avgLifetimeTaxes) || 0) / d;
     const rEnd = Number((this.result.rlStats as any).avgEndBalance || 0) / dEnd;
@@ -892,7 +893,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     const diff = detTax - optTax;
     if (this.dollarMode === 'real') {
       const midYrs = Math.max(1, ((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)) * 0.6);
-      return Math.round(diff / Math.pow(1.025, midYrs));
+      return Math.round(diff / Math.pow(1.023, midYrs));
     }
     return Math.round(diff);
   }
@@ -1172,6 +1173,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   private morphBurndownBands(target: FluidPreviewBands, durationMs: number): void {
     if (!this.burndownChart) return;
+    (this.burndownChart as any)._fullLifeMed = target.p50;
     const ds = this.burndownChart.data.datasets;
     if (!ds || ds.length < 5) return;
     const n = Math.min(ds[0].data.length, target.p50.length);
@@ -1209,6 +1211,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
     const step = (now: number) => {
       if (!this.burndownChart) return;
+    (this.burndownChart as any)._fullLifeMed = target.p50;
       const raw = durationMs <= 0 ? 1 : Math.min(1, (now - startT) / durationMs);
       // Ease-out cubic for silky fluid deceleration
       const ease = 1 - Math.pow(1 - raw, 3);
@@ -1280,7 +1283,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const lifeHorizon = Math.max(1, Math.round((Number(this.lifeExpectancy) || 80) - (Number(this.currentAge) || 35)));
       const viewMaxYear = Math.min(cloud.maxYear, lifeHorizon);
       const sliceY = (arr: number[]) =>
-        arr.slice(0, viewMaxYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+        arr.slice(0, viewMaxYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v));
       // Pick true winning model quantiles
       const q = evalResult.mpcStats.avgLifespan >= evalResult.rlStats.avgLifespan ? cloud.mpcQuantiles : cloud.rlQuantiles;
       const exactBands: FluidPreviewBands = {
@@ -1361,7 +1364,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     if (!hasMc && !steps.length) return;
     if (this.accountBurndownChart) { this.accountBurndownChart.destroy(); this.accountBurndownChart = null; }
     const isReal = this.dollarMode === 'real';
-    const deflate = (v: number, idx: number) => Math.round(isReal && idx > 0 ? toRealDollars(v, idx, 0.025) : v);
+    const deflate = (v: number, idx: number) => Math.round(isReal && idx > 0 ? toRealDollars(v, idx, 0.023) : v);
     const COLORS = ['#3b82f6', '#8b5cf6', '#10b981'];
     const BAND_OUTER = ['rgba(59, 130, 246, 0.11)', 'rgba(139, 92, 246, 0.11)', 'rgba(16, 185, 129, 0.11)'];
     const BAND_INNER = ['rgba(59, 130, 246, 0.24)', 'rgba(139, 92, 246, 0.24)', 'rgba(16, 185, 129, 0.24)'];
@@ -1791,6 +1794,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         tailRiskShield: !!this.inputData.enableTailRiskShield,
         backToWork: !!this.inputData.enableBackToWork,
         inflationAdjusted: this.dollarMode === 'real',
+        incomeIndexed: !!this.inputData.indexIncomeToInflation,
         rrspMeltdownMode: String((cfg as any).rrspMeltdownMode || 'none')
       },
       eventsCount: rawEvents.length,
@@ -1962,6 +1966,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     if (f.tailRiskShield) out.push('Shield');
     if (f.backToWork) out.push('Back-to-Work');
     if (f.rrspMeltdownMode && f.rrspMeltdownMode !== 'none') out.push(`Melt:${f.rrspMeltdownMode}`);
+    if (f.incomeIndexed) out.push('Inc+CPI');
     if (f.inflationAdjusted) out.push('Real$');
     return out;
   }
@@ -2199,7 +2204,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       floorLockAmount: this.protectPrincipalP10 && this.inputData?.floorLockGuardrail
         ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0)
         : 0,
-      dynamicBudgetConfig: this.inputData?.dynamicBudgetConfig, incomeRecessionConfig: this.inputData?.incomeRecessionConfig, spendPctConfig: this.inputData?.spendMode === 'pct' && Number(this.inputData?.spendPctOfNetWorth) > 0
+      dynamicBudgetConfig: this.inputData?.dynamicBudgetConfig, incomeRecessionConfig: this.inputData?.incomeRecessionConfig, indexIncomeToInflation: !!this.inputData?.indexIncomeToInflation, dynamicAggroConfig: this.inputData?.dynamicAggroConfig, spendPctConfig: this.inputData?.spendMode === 'pct' && Number(this.inputData?.spendPctOfNetWorth) > 0
         ? {
             pct: Number(this.inputData.spendPctOfNetWorth),
             minAmount: Math.max(0, Number(this.inputData?.spendMinAmount) || 0),
@@ -2347,7 +2352,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             return b.p05End - a.p05End;
           });
           const aq = cands[0].q;
-          const realSlice = (arr: number[]) => arr.slice(0, viewMaxYear + 1).map((v, idx) => (idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+          const realSlice = (arr: number[]) => arr.slice(0, viewMaxYear + 1).map((v, idx) => (idx > 0 ? toRealDollars(v, idx, 0.023) : v));
           const p50 = realSlice(aq.p50);
           const q10 = realSlice(aq.p10 ?? aq.p50);
           const q025 = realSlice(aq.p025 ?? aq.p10 ?? aq.p50);
@@ -2770,7 +2775,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const viewMaxYear = Math.min(fullHorizonYear, zoomHorizon);
 
       const sliceY = (arr: number[]) =>
-        arr.slice(0, viewMaxYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+        arr.slice(0, viewMaxYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v));
       const labels: string[] = [];
       for (let y = 0; y <= viewMaxYear; y++) labels.push(`Age ${this.currentAge + y}`);
 
@@ -2818,7 +2823,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
       // Helper: find the exact age when the Median (P50) curve first crosses each goal
       const sliceFull = (arr: number[]) =>
-        (arr || []).slice(0, fullHorizonYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+        (arr || []).slice(0, fullHorizonYear + 1).map((v, idx) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v));
       const fullP50 = sliceFull(activeQ.p50);
       const fullQ90 = sliceFull(activeQ.p90);
       const fullQ10 = sliceFull(activeQ.p10 ?? activeQ.p50);
@@ -3013,11 +3018,11 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
       this.lastDensitySeries = { p50: p50Line, q90, q10, q975, q025 };
       this.syncLiveKpisFromBands({
-        p50: (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
-        q90: (activeQ.p90 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
-        q10: (activeQ.p10 || activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
-        q975: (activeQ.p975 || activeQ.p90 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v)),
-        q025: (activeQ.p025 || activeQ.p10 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v))
+        p50: (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v)),
+        q90: (activeQ.p90 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v)),
+        q10: (activeQ.p10 || activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v)),
+        q975: (activeQ.p975 || activeQ.p90 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v)),
+        q025: (activeQ.p025 || activeQ.p10 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v))
       });
       this.currentDisplayedBands = { p50: [...p50Line], q90: [...q90], q10: [...q10], q975: [...q975], q025: [...q025] };
       const plottedFloorAmt = Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0;
@@ -3048,7 +3053,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
       const activeGoalLines = (this.goalLines || []).filter(g => g.amount > 0);
             const showFloorLine = this.protectPrincipalP10 && floorAmt > 0;
-      const fullLifeMed: number[] = (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.025) : v));
+      const fullLifeMed: number[] = (activeQ.p50 || []).slice(0, lifeHorizon + 1).map((v: number, idx: number) => (this.dollarMode === 'real' && idx > 0 ? toRealDollars(v, idx, 0.023) : v));
       let lowestDrawdownVal = Infinity;
       let lowestDrawdownIdx = 0;
       for (let i = 0; i < q025.length; i++) {
@@ -3424,7 +3429,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             const liveBtm: number[] = Array.isArray(btmDs?.data) ? btmDs.data : q025;
             const startAge = Number(chart.data?.labels?.[0]?.replace(/[^0-9]/g, '')) || 34;
             const liveCrossAge = (goalVal: number): string => {
-              const medSrc = fullLifeMed.length >= liveMed.length ? fullLifeMed : liveMed;
+              const dynFull = Array.isArray((chart as any)._fullLifeMed) ? (chart as any)._fullLifeMed : null;
+              const medSrc = dynFull && dynFull.length >= liveMed.length ? dynFull : liveMed;
               const idx = medSrc.findIndex((v: any) => Number(v) >= goalVal);
               return idx === -1 ? 'N/A' : `Age ${startAge + idx}`;
             };
@@ -3717,7 +3723,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       return segs.filter(x => x.pct > 0).map(({ rem, ...rest }) => rest);
     };
     if (simYr) {
-      const wedgeDisp = this.dollarMode === 'real' && idx > 0 ? toRealDollars(simYr.cashWedgeTarget, idx, 0.025) : simYr.cashWedgeTarget; const wedgeStr = wedgeDisp > 5000 ? ` + ${Math.round(wedgeDisp / 1000)}k CASH` : '';
+      const wedgeDisp = this.dollarMode === 'real' && idx > 0 ? toRealDollars(simYr.cashWedgeTarget, idx, 0.023) : simYr.cashWedgeTarget; const wedgeStr = wedgeDisp > 5000 ? ` + ${Math.round(wedgeDisp / 1000)}k CASH` : '';
       this.hoveredYearReadout = {
         age: ageAt,
         median: fmtVal(p50[idx]),
@@ -3784,7 +3790,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     // Respect user MAX spending limit in display: show capped spend as Total After Tax and note reinvested surplus
     const hasMaxCap = (this.inputData?.spendMode === 'pct' && this.inputData?.spendLimitsEnabled !== false && Number(this.inputData?.spendMaxAmount) > 0) || Boolean(this.inputData?.dynamicBudgetConfig?.fatSpend > 0);
     const maxCapVal = hasMaxCap
-      ? (this.dollarMode === 'real' ? (Number(this.inputData?.dynamicBudgetConfig?.fatSpend) || Number(this.inputData.spendMaxAmount)) : (Number(this.inputData?.dynamicBudgetConfig?.fatSpend) || Number(this.inputData.spendMaxAmount)) * Math.pow(1.025, i + 1))
+      ? (this.dollarMode === 'real' ? (Number(this.inputData?.dynamicBudgetConfig?.fatSpend) || Number(this.inputData.spendMaxAmount)) : (Number(this.inputData?.dynamicBudgetConfig?.fatSpend) || Number(this.inputData.spendMaxAmount)) * Math.pow(1.023, i + 1))
       : Infinity;
     const surplus = rawAfterTax > maxCapVal + 1 ? rawAfterTax - maxCapVal : 0;
     const afterTaxNum = surplus > 0 ? maxCapVal : rawAfterTax;
@@ -3841,7 +3847,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         : activePath.detTrajectory;
 
     const steps = traj.steps.slice(1); // skip Year 0 initial state
-    const deflate = (val: number, yr: number) => Math.round(this.dollarMode === 'real' && yr > 0 ? toRealDollars(val, yr, 0.025) : val);
+    const deflate = (val: number, yr: number) => Math.round(this.dollarMode === 'real' && yr > 0 ? toRealDollars(val, yr, 0.023) : val);
     const ages = steps.map(s => this.currentAge + s.year);
     const labels = ages.map(a => `Age ${a}`);
     const rawIncome = steps.map(s => deflate((s.incomeBase || 0) + (s.govBenefits || 0), s.year));
@@ -4205,7 +4211,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     }
 
     const qAt = (arr: number[], q: number) => arr[Math.max(0, Math.min(arr.length - 1, Math.floor(q * (arr.length - 1))))] || 0;
-    const inflMult = this.dollarMode === 'real' ? 1 : Math.pow(1.025, yrs);
+    const inflMult = this.dollarMode === 'real' ? 1 : Math.pow(1.023, yrs);
     const pts = eqSteps.map(eqPct => {
       const wE = eqPct / 100;
       const wB = 1 - wE;

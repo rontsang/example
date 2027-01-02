@@ -40,7 +40,7 @@ import { calculatePostTaxAmount } from './local-optimizer.service';
 export function toRealDollars(
   nominalAmount: number,
   yearsFromNow: number,
-  avgInflationRate: number = 0.025
+  avgInflationRate: number = 0.023
 ): number {
   if (yearsFromNow <= 0 || avgInflationRate <= 0) return nominalAmount;
   return nominalAmount / Math.pow(1 + avgInflationRate, yearsFromNow);

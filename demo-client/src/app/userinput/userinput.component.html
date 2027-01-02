@@ -85,7 +85,7 @@
             (change)="onIncomeStreamsChange()"
             placeholder="0">
         </div>
-        <button type="button" class="income-add-row-btn" (click)="addIncomeStream()">+ Add income stream</button>
+        <button type="button" class="income-add-row-btn" (click)="addIncomeStream()">+ Add income stream</button><div class="spo-group" style="margin-top:8px;"><label class="spo-toggle" title="Grows your pre-tax income streams with CPI inflation (~2.3%/yr) so they keep real purchasing power; turn OFF for fixed-nominal income"><span class="spo-title">Index to inflation</span><input type="checkbox" class="spo-switch-input" [(ngModel)]="indexIncomeToInflation" [ngModelOptions]="{standalone: true}" (change)="onIncomeInflationChange()"><span class="spo-switch"><span class="spo-switch-thumb"></span></span></label></div><div class="spo-group" style="margin-top:6px;"><label class="spo-toggle" title="Shrinks bonuses &amp; side-hustle income smoothly during recessions (-5% to -20%+ market drops)"><span class="spo-title">Tie to economy</span><input type="checkbox" class="spo-switch-input" [(ngModel)]="incomeRecessionTied" [ngModelOptions]="{standalone: true}" (change)="onIncomeRecessionChange()"><span class="spo-switch"><span class="spo-switch-thumb"></span></span></label><div class="safety-rule-row" *ngIf="incomeRecessionTied" style="margin-top:6px; justify-content:space-between;"><span class="safety-text">Shrink in recessions by</span><div class="safety-pct-wrap" style="width:64px; flex:0 0 64px;"><input type="number" min="0" max="100" step="5" [(ngModel)]="incomeRecessionCutPct" [ngModelOptions]="{standalone: true}" (change)="onIncomeRecessionChange()" class="safety-input safety-pct-input" aria-label="Recession income cut percent"><span class="safety-pct-suffix">%</span></div></div></div>
       </div>
     </div>
   </div>
@@ -104,15 +104,15 @@
       <div class="col spend-primary-row">
         <span class="spend-mode-toggle" role="group" aria-label="Spend input mode">
           <button type="button" class="smt-btn" [class.active]="spendMode === 'amount'" (click)="setSpendMode('amount')">$</button>
-          <button type="button" class="smt-btn" [class.active]="spendMode === 'pct'" (click)="setSpendMode('pct')">%</button>
+          <button type="button" class="smt-btn" [class.active]="spendMode === 'pct'" (click)="setSpendMode('pct')">%</button><button type="button" class="smt-btn" [class.active]="spendMode === 'budget'" (click)="setSpendMode('budget')" title="Budget Planner (Lean / Normal / Fat)" aria-label="Budget mode"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg></button>
         </span>
         <input *ngIf="spendMode === 'amount'" [class.red-border]="updateNeeded" appCurrencyFormat type="text" id="amountPerYearNumber" formControlName="amountPerYear" aria-label="Annual spend amount">
         <div *ngIf="spendMode === 'pct'" class="spend-pct-box">
           <input type="number" id="amountPerYearPct" min="0" max="25" step="0.1" [(ngModel)]="spendPctOfNetWorth" [ngModelOptions]="{standalone: true}" (change)="onSpendPctChange()" aria-label="Annual spend percentage">
-          <span class="spend-pct-unit">%</span>
+          <span class="spend-pct-unit">%</span></div><button *ngIf="spendMode === 'budget'" type="button" class="spend-open-budget-btn" (click)="toggleBudgetDrawer()">Open Budget</button><div>
         </div>
       </div>
-      <div class="spend-pct-options" *ngIf="spendMode === 'pct'">
+      <div class="spend-pct-options" *ngIf="spendMode === 'budget'"><div class="segmented-control budget-tier-quick budget-mode-two" role="group" aria-label="Budget mode"><button type="button" class="segment-btn" [class.active]="!budgetDynamicEnabled" (click)="budgetDynamicEnabled = false; onBudgetDynamicChange()">Static</button><button type="button" class="segment-btn" [class.active]="budgetDynamicEnabled" (click)="budgetDynamicEnabled = true; onBudgetDynamicChange()">Dynamic</button></div><div class="segmented-control budget-tier-quick" *ngIf="!budgetDynamicEnabled" role="group" aria-label="Active budget tier"><button type="button" class="segment-btn" [class.active]="activeBudgetTier === 'lean'" (click)="applyBudgetTierToSpend('lean')">Lean</button><button type="button" class="segment-btn" [class.active]="activeBudgetTier === 'normal'" (click)="applyBudgetTierToSpend('normal')">Normal</button><button type="button" class="segment-btn" [class.active]="activeBudgetTier === 'fat'" (click)="applyBudgetTierToSpend('fat')">Fat</button></div><div class="spo-group" *ngIf="budgetDynamicEnabled"><div class="dyn-budget-grid"><label class="db-point"><span class="db-tag lean">Lean</span><span class="db-inp-wrap"><span>$</span><input type="number" min="0.1" step="0.1" [(ngModel)]="budgetLeanNwM" [ngModelOptions]="{standalone: true}" (change)="onBudgetDynamicChange()"><span>M</span></span></label><label class="db-point"><span class="db-tag normal">Norm</span><span class="db-inp-wrap"><span>$</span><input type="number" min="0.1" step="0.1" [(ngModel)]="budgetNormalNwM" [ngModelOptions]="{standalone: true}" (change)="onBudgetDynamicChange()"><span>M</span></span></label><label class="db-point"><span class="db-tag fat">Fat</span><span class="db-inp-wrap"><span>$</span><input type="number" min="0.1" step="0.1" [(ngModel)]="budgetFatNwM" [ngModelOptions]="{standalone: true}" (change)="onBudgetDynamicChange()"><span>M</span></span></label></div><div class="db-track" #dbTrack *ngIf="budgetDynamicEnabled"><div class="db-track-bar"></div><span class="db-dot lean" [style.left.%]="budgetDotPct(budgetLeanNwM)" (pointerdown)="startDragBudgetDot('lean', $event, dbTrack)" title="Drag Lean threshold"></span><span class="db-dot normal" [style.left.%]="budgetDotPct(budgetNormalNwM)" (pointerdown)="startDragBudgetDot('normal', $event, dbTrack)" title="Drag Normal threshold"></span><span class="db-dot fat" [style.left.%]="budgetDotPct(budgetFatNwM)" (pointerdown)="startDragBudgetDot('fat', $event, dbTrack)" title="Drag Fat threshold"></span></div><div class="db-scale-labels" *ngIf="budgetDynamicEnabled"><span>$0M</span><span>${{ budgetTrackMaxM / 2 }}M</span><span>${{ budgetTrackMaxM }}M</span></div></div></div><div class="spend-pct-options" *ngIf="spendMode === 'pct'">
         <div class="spo-group">
           <label class="spo-toggle">
             <span class="spo-title">Limits</span>
@@ -122,7 +122,7 @@
           </label>
           <div class="spend-minmax-row" *ngIf="spendLimitsEnabled">
             <label class="spend-bound-inline">
-              <span class="sbi-tag">Min</span>
+              <span class="sbi-tag">{{ spendDynamicPct ? 'Lean' : 'Min' }}</span>
               <input type="number" min="0" step="1000" [(ngModel)]="spendMinAmount" [ngModelOptions]="{standalone: true}" (change)="onSpendBoundsChange()">
             </label>
             <label class="spend-bound-inline">
@@ -151,6 +151,7 @@
         <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'crash_trim_10'" (click)="setSpendingRule('crash_trim_10')" title="Cut spending by 10% in years where market drops more than 10%">-10%</button>
         <button type="button" class="segment-btn" [class.active]="spendingRuleOverride === 'rigid'" (click)="setSpendingRule('rigid')" title="Fixed inflation-adjusted dollars every year">Rigid</button>
       </div>
+<div class="budget-modal-backdrop" *ngIf="budgetDrawerOpen" (click)="toggleBudgetDrawer()"><div class="budget-modal" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Lean Normal Fat Budget Planner"><div class="bm-header"><h3 class="bm-title">Spending Budget Planner</h3><button type="button" class="bm-close" (click)="toggleBudgetDrawer()" aria-label="Close">&times;</button></div><div class="bm-grid bm-head"><span>Category</span><span class="bm-tier-col lean">Lean</span><span class="bm-tier-col normal">Normal</span><span class="bm-tier-col fat">Fat</span></div><div class="bm-rows"><div class="bm-grid bm-row" *ngFor="let cat of budgetCategories"><div class="bm-cat"><span class="bm-cat-row-top"><input type="text" class="bm-cat-label-input" [(ngModel)]="cat.label" [ngModelOptions]="{standalone: true}" (change)="onBudgetItemChange()" placeholder="Item name" aria-label="Category name"><span style="display:inline-flex; align-items:center; gap:3px; flex-shrink:0;"><button type="button" class="bm-cat-unit-btn" [class.annual]="getCatMode(cat.key) === 'annual'" (click)="toggleCatMode(cat.key)" title="Toggle monthly or annual for this category">{{ getCatMode(cat.key) === 'annual' ? '/yr' : '/mo' }}</button><button type="button" class="bm-cat-del" (click)="removeBudgetCategory(cat.key)" title="Remove item" aria-label="Remove item">&times;</button></span></span></div><div class="bm-cell"><span class="bm-cur">$</span><input type="number" min="0" [step]="getCatMode(cat.key) === 'annual' ? 300 : 25" [ngModel]="getBudgetDisplayVal('lean', cat.key)" [ngModelOptions]="{standalone: true}" (change)="setBudgetDisplayVal('lean', cat.key, $any($event.target).value)"></div><div class="bm-cell"><span class="bm-cur">$</span><input type="number" min="0" [step]="getCatMode(cat.key) === 'annual' ? 300 : 25" [ngModel]="getBudgetDisplayVal('normal', cat.key)" [ngModelOptions]="{standalone: true}" (change)="setBudgetDisplayVal('normal', cat.key, $any($event.target).value)"></div><div class="bm-cell"><span class="bm-cur">$</span><input type="number" min="0" [step]="getCatMode(cat.key) === 'annual' ? 300 : 25" [ngModel]="getBudgetDisplayVal('fat', cat.key)" [ngModelOptions]="{standalone: true}" (change)="setBudgetDisplayVal('fat', cat.key, $any($event.target).value)"></div></div><button type="button" class="bm-add-btn" (click)="addBudgetCategory()">+ Add budget item</button></div><div class="bm-grid bm-totals"><span class="bm-tot-lbl">Total</span><div class="bm-tot-val lean"><strong>${{ (budgetViewMode === 'monthly' ? budgetMonthlyTotal('lean') : budgetAnnualTotal('lean')) | number:'1.0-0' }}</strong><small>{{ budgetViewMode === 'monthly' ? ('$' + (budgetAnnualTotal('lean') | number:'1.0-0') + '/yr') : ('$' + (budgetMonthlyTotal('lean') | number:'1.0-0') + '/mo') }}</small></div><div class="bm-tot-val normal"><strong>${{ (budgetViewMode === 'monthly' ? budgetMonthlyTotal('normal') : budgetAnnualTotal('normal')) | number:'1.0-0' }}</strong><small>{{ budgetViewMode === 'monthly' ? ('$' + (budgetAnnualTotal('normal') | number:'1.0-0') + '/yr') : ('$' + (budgetMonthlyTotal('normal') | number:'1.0-0') + '/mo') }}</small></div><div class="bm-tot-val fat"><strong>${{ (budgetViewMode === 'monthly' ? budgetMonthlyTotal('fat') : budgetAnnualTotal('fat')) | number:'1.0-0' }}</strong><small>{{ budgetViewMode === 'monthly' ? ('$' + (budgetAnnualTotal('fat') | number:'1.0-0') + '/yr') : ('$' + (budgetMonthlyTotal('fat') | number:'1.0-0') + '/mo') }}</small></div></div></div></div>
     </div>
     </div>
   </div>
@@ -386,12 +387,51 @@
     </h3>
     <div class="card-body" [class.collapsed]="collapsedCards['safety']">
     <div class="sidebar-safety-slider" style="margin-top:0; padding-top:0; border-top:none;">
-      <div class="sss-mode" style="text-align:center; margin-bottom:2px;">{{ safetyProfileLabel }}</div>
-      <div class="sss-head">
-        <span class="sss-end">Growth</span>
-        <span class="sss-end">Conservative</span>
+      <div class="segmented-control budget-tier-quick budget-mode-two" style="margin-bottom:8px;" role="group" aria-label="Aggressiveness mode">
+        <button type="button" class="segment-btn" [class.active]="!dynamicAggroEnabled" (click)="dynamicAggroEnabled = false; onDynamicAggroChange()">Static</button>
+        <button type="button" class="segment-btn" [class.active]="dynamicAggroEnabled" (click)="dynamicAggroEnabled = true; onDynamicAggroChange()">Dynamic</button>
       </div>
-      <input type="range" class="sss-range" min="0" max="100" step="1" [value]="safetySliderVal" (input)="onSidebarSafetySlider($any($event.target).value)">
+      <ng-container *ngIf="!dynamicAggroEnabled">
+        <div class="sss-mode" style="text-align:center; margin-bottom:2px;">{{ safetyProfileLabel }}</div>
+        <div class="sss-head">
+          <span class="sss-end">Growth</span>
+          <span class="sss-end">Conservative</span>
+        </div>
+        <input type="range" class="sss-range" min="0" max="100" step="1" [value]="safetySliderVal" (input)="onSidebarSafetySlider($any($event.target).value)">
+      </ng-container>
+      <div class="spo-group" *ngIf="dynamicAggroEnabled" style="margin-top:2px;">
+        <div class="dyn-budget-grid">
+          <div class="db-point">
+            <span class="db-tag lean">Low</span>
+            <span class="db-inp-wrap"><span>$</span><input type="number" min="0.1" step="0.1" [(ngModel)]="dynAggroLowNwM" [ngModelOptions]="{standalone: true}" (change)="onDynamicAggroChange()"><span>M</span></span>
+            <span class="db-inp-wrap" style="margin-top:4px;"><input type="number" min="0" max="100" step="5" [(ngModel)]="dynAggroLowEq" [ngModelOptions]="{standalone: true}" (change)="onDynamicAggroChange()"><span>%</span></span>
+          </div>
+          <div class="db-point">
+            <span class="db-tag normal">Mid</span>
+            <span class="db-inp-wrap"><span>$</span><input type="number" min="0.1" step="0.1" [(ngModel)]="dynAggroMidNwM" [ngModelOptions]="{standalone: true}" (change)="onDynamicAggroChange()"><span>M</span></span>
+            <span class="db-inp-wrap" style="margin-top:4px;"><input type="number" min="0" max="100" step="5" [(ngModel)]="dynAggroMidEq" [ngModelOptions]="{standalone: true}" (change)="onDynamicAggroChange()"><span>%</span></span>
+          </div>
+          <div class="db-point">
+            <span class="db-tag fat">High</span>
+            <span class="db-inp-wrap"><span>$</span><input type="number" min="0.1" step="0.1" [(ngModel)]="dynAggroHighNwM" [ngModelOptions]="{standalone: true}" (change)="onDynamicAggroChange()"><span>M</span></span>
+            <span class="db-inp-wrap" style="margin-top:4px;"><input type="number" min="0" max="100" step="5" [(ngModel)]="dynAggroHighEq" [ngModelOptions]="{standalone: true}" (change)="onDynamicAggroChange()"><span>%</span></span>
+          </div>
+        </div>
+        <svg viewBox="0 0 200 40" width="100%" height="36" style="display:block; margin-top:8px; overflow:visible;" aria-label="Smooth equity glidepath curve">
+          <line x1="0" y1="6" x2="200" y2="6" stroke="rgba(148,163,184,0.16)" stroke-dasharray="2,2"/>
+          <line x1="0" y1="21" x2="200" y2="21" stroke="rgba(148,163,184,0.12)" stroke-dasharray="2,2"/>
+          <line x1="0" y1="36" x2="200" y2="36" stroke="rgba(148,163,184,0.16)"/>
+          <path [attr.d]="dynAggroCurvePath" fill="none" stroke="var(--nr-accent, #88c0d0)" stroke-width="2.2" stroke-linecap="round"/>
+          <circle [attr.cx]="(dynAggroLowNwM / dynAggroMaxNwM) * 200" [attr.cy]="36 - (dynAggroLowEq / 100) * 30" r="3.5" fill="#60a5fa"/>
+          <circle [attr.cx]="(dynAggroMidNwM / dynAggroMaxNwM) * 200" [attr.cy]="36 - (dynAggroMidEq / 100) * 30" r="3.5" fill="#34d399"/>
+          <circle [attr.cx]="(dynAggroHighNwM / dynAggroMaxNwM) * 200" [attr.cy]="36 - (dynAggroHighEq / 100) * 30" r="3.5" fill="#c084fc"/>
+        </svg>
+        <div class="db-scale-labels" style="margin-top:2px;">
+          <span>$0M (0% Eq)</span>
+          <span>Smooth Equity %</span>
+          <span>${{ dynAggroMaxNwM }}M (100%)</span>
+        </div>
+      </div>
     </div>
 
     <div class="safety-floor-section">
@@ -458,22 +498,10 @@
 
       <label class="safety-checkbox-label" style="margin-top:2px;">
         <input type="checkbox" formControlName="enableBackToWork" class="safety-checkbox">
-        <span>Back-to-work fallback <span class="info-icon tooltip-left" data-tooltip="During the first N years of retirement, if a crash drops your real portfolio below your safety floor (or 85% of starting balance), automatically adds fallback work income until recovered.">i</span></span>
+        <span>Back-to-work fallback <span class="info-icon tooltip-left" data-tooltip="Within N years of retiring (resets each time you recover & retire again), if a crash drops your real portfolio by X%, automatically adds fallback work income until recovered.">i</span></span>
       </label>
       <ng-container *ngIf="userForm.value.enableBackToWork">
-        <div class="safety-rule-row" style="margin-top:2px; flex-wrap:nowrap; gap:5px; align-items:center;">
-          <span class="safety-text">First</span>
-          <input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:46px; flex:0 0 46px; text-align:center;">
-          <span class="safety-text">yrs, drop</span>
-          <div class="safety-pct-wrap" style="width:56px; flex:0 0 56px;">
-            <input type="number" min="5" max="80" step="1" formControlName="backToWorkCrashPct" class="safety-input safety-pct-input">
-            <span class="safety-pct-suffix">%</span>
-          </div>
-        </div>
-        <div class="safety-rule-row" style="margin-top:3px; flex-wrap:nowrap; gap:6px; align-items:center;">
-          <span class="safety-text">Earn</span>
-          <input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="flex:1 1 auto; min-width:86px;">
-        </div>
+        <div class="safety-rule-row" style="margin-top:2px; flex-wrap:nowrap; gap:4px; align-items:center;"><span class="safety-text">First</span><input type="number" min="1" max="30" step="1" formControlName="backToWorkYears" class="safety-input" style="width:40px; flex:0 0 40px; text-align:center;"><span class="safety-text">yrs, drop</span><div class="safety-pct-wrap" style="width:52px; flex:0 0 52px;"><input type="number" min="5" max="80" step="1" formControlName="backToWorkCrashPct" class="safety-input safety-pct-input"><span class="safety-pct-suffix">%</span></div><span class="safety-text" style="margin-left:2px;">Earn</span><input appCurrencyFormat type="text" formControlName="backToWorkIncome" class="safety-input safety-amount-input" style="flex:1 1 auto; min-width:74px;"></div>
         <div class="safety-rule-row" style="margin-top:3px; flex-wrap:nowrap; gap:5px; align-items:center;">
           <span class="safety-text">Until</span>
           <select formControlName="backToWorkEndMode" class="safety-input" style="flex:1 1 auto; min-width:0; padding:0 6px; font-size:12px;">

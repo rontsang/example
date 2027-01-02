@@ -107,7 +107,7 @@ export interface RlConfig {
   rrspMeltdownMode?: 'none' | 'tfsa_only' | 'spend_rrsp_first' | 'full_melt';
   isCouple?: boolean;
   floorLockAmount?: number;
-  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number }; dynamicBudgetConfig?: { leanSpend: number; normalSpend: number; fatSpend: number; leanNw: number; normalNw: number; fatNw: number }; incomeRecessionConfig?: { enabled: boolean; cutPct: number };
+  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number }; dynamicBudgetConfig?: { leanSpend: number; normalSpend: number; fatSpend: number; leanNw: number; normalNw: number; fatNw: number }; incomeRecessionConfig?: { enabled: boolean; cutPct: number }; indexIncomeToInflation?: boolean; dynamicAggroConfig?: { enabled: boolean; lowNw: number; midNw: number; highNw: number; lowEq: number; midEq: number; highEq: number };
   backToWorkConfig?: { enabled: boolean; years: number; annualIncome: number; triggerBalance: number; recoverBalance?: number; startAge: number; untilRecovery?: boolean };
   learningRate?: number;
   // Real Historical Vanguard ETF Mode (1985–2024 global index returns + Canada CPI)
@@ -196,6 +196,7 @@ export interface YearlyUseStep {
   grossedUpDiv?: number;
   taxableIncome?: number;
   incomeTax?: number;
+  btwWorked?: boolean;
   oasClawback?: number;
 }
 
@@ -377,6 +378,7 @@ export interface RlEvaluationResult {
   pathComparison: PathComparison;
   densityCloud: DensityCloudData;
   strategyPlaybook: StrategyRecommendation[];
+  btwStats?: { triggeredPct: number; avgYearsWhenTriggered: number; worst25PctYears: number; maxYears: number };
 }
 
 export type PathScenarioType = 'median' | 'crash' | 'boom' | 'deterministic' | 'random';
@@ -462,6 +464,7 @@ interface EnvStepDetail {
   grossedUpDiv?: number;
   taxableIncome?: number;
   incomeTax?: number;
+  btwWorked?: boolean;
 }
 
 export interface StepYearContext {
@@ -476,7 +479,7 @@ export interface StepYearContext {
   /** Optional CPI-base floor amount ($). When set, automatically trims discretionary spending
    *  by up to 35% as portfolio approaches 115% of floor, and restores full spend once recovered. */
   floorLockAmount?: number;
-  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number }; dynamicBudgetConfig?: { leanSpend: number; normalSpend: number; fatSpend: number; leanNw: number; normalNw: number; fatNw: number }; incomeRecessionConfig?: { enabled: boolean; cutPct: number };
+  spendPctConfig?: { pct: number; minAmount: number; maxAmount: number; dynamicPct?: boolean; dynamicAggro?: number }; dynamicBudgetConfig?: { leanSpend: number; normalSpend: number; fatSpend: number; leanNw: number; normalNw: number; fatNw: number }; incomeRecessionConfig?: { enabled: boolean; cutPct: number }; indexIncomeToInflation?: boolean; dynamicAggroConfig?: { enabled: boolean; lowNw: number; midNw: number; highNw: number; lowEq: number; midEq: number; highEq: number };
   backToWorkConfig?: { enabled: boolean; years: number; annualIncome: number; triggerBalance: number; recoverBalance?: number; startAge: number; untilRecovery?: boolean };
   yearIndex?: number;
   cashWedgeRef?: { balance: number };
@@ -685,6 +688,99 @@ export class RlOptimizerService {
    * directly in the browser.
    */
   private actorActionCache = new Map<string, number>();
+  private actorTiltCache = new Map<string, number>();
+  private static readonly DYNAMIC_EQUITY_TILTS = [0.55, 0.72, 0.88, 1.00];
+  private static readonly DYNAMIC_MELT_CEILINGS = [0, 55867, 88000, 111733, 173205];
+  private actorMeltCache = new Map<string, number>();
+
+  predictDynamicMeltdownCeiling(obs: number[]): number | null {
+    const rawW: any = PRETRAINED_ACTOR_WEIGHTS as any;
+    const mw: number[][] | undefined = rawW['melt_head.weight'];
+    const mb: number[] | undefined = rawW['melt_head.bias'];
+    if (!mw || !mb) return null;
+
+    const mKey =
+      Math.round((obs[1] || 0) * 8) + ':' +
+      Math.round((obs[3] || 0) * 8) + ':' +
+      Math.round((obs[13] || 0) * 8) + ':' +
+      Math.round((obs[20] || 0) * 12) + ':' +
+      Math.round((obs[23] || 0) * 8) + ':' +
+      (obs[24] || 0) + ':' + (obs[25] || 0);
+    const cached = this.actorMeltCache.get(mKey);
+    if (cached !== undefined) return cached;
+
+    const { inDim, w0, b0, w2, b2 } = getFlatActorWeights();
+    const h1 = ACTOR_H1;
+    const h2 = ACTOR_H2;
+    for (let i = 0; i < 128; i++) {
+      let s = b0[i];
+      const off = i * inDim;
+      for (let j = 0; j < inDim; j++) s += w0[off + j] * (obs[j] || 0);
+      h1[i] = fastTanh(s);
+    }
+    for (let i = 0; i < 128; i++) {
+      let s = b2[i];
+      const off = i << 7;
+      for (let j = 0; j < 128; j++) s += w2[off + j] * h1[j];
+      h2[i] = fastTanh(s);
+    }
+    let bestIdx = 0;
+    let bestVal = -Infinity;
+    for (let a = 0; a < mw.length; a++) {
+      let s = mb[a];
+      const row = mw[a];
+      for (let j = 0; j < 128; j++) s += row[j] * h2[j];
+      if (s > bestVal) { bestVal = s; bestIdx = a; }
+    }
+    const ceil = RlOptimizerService.DYNAMIC_MELT_CEILINGS[bestIdx] ?? 0;
+    if (this.actorMeltCache.size > 8000) this.actorMeltCache.clear();
+    this.actorMeltCache.set(mKey, ceil);
+    return ceil;
+  }
+
+  predictDynamicEquityTilt(obs: number[]): number {
+    const rawW: any = PRETRAINED_ACTOR_WEIGHTS as any;
+    const aw: number[][] | undefined = rawW['alloc_head.weight'];
+    const ab: number[] | undefined = rawW['alloc_head.bias'];
+    if (!aw || !ab) return 1.0;
+
+    const tKey =
+      Math.round((obs[3] || 0) * 8) + ':' +
+      Math.round((obs[5] || 0) * 6) + ':' +
+      Math.round((obs[6] || 0) * 6) + ':' +
+      Math.round((obs[20] || 0) * 10) + ':' +
+      Math.round((obs[23] || 0) * 6);
+    const cachedTilt = this.actorTiltCache.get(tKey);
+    if (cachedTilt !== undefined) return cachedTilt;
+
+    const { inDim, w0, b0, w2, b2 } = getFlatActorWeights();
+    const h1 = ACTOR_H1;
+    const h2 = ACTOR_H2;
+    for (let i = 0; i < 128; i++) {
+      let s = b0[i];
+      const off = i * inDim;
+      for (let j = 0; j < inDim; j++) s += w0[off + j] * (obs[j] || 0);
+      h1[i] = fastTanh(s);
+    }
+    for (let i = 0; i < 128; i++) {
+      let s = b2[i];
+      const off = i << 7;
+      for (let j = 0; j < 128; j++) s += w2[off + j] * h1[j];
+      h2[i] = fastTanh(s);
+    }
+    let bestIdx = 3;
+    let bestVal = -Infinity;
+    for (let a = 0; a < aw.length; a++) {
+      let s = ab[a];
+      const row = aw[a];
+      for (let j = 0; j < 128; j++) s += row[j] * h2[j];
+      if (s > bestVal) { bestVal = s; bestIdx = a; }
+    }
+    const tilt = RlOptimizerService.DYNAMIC_EQUITY_TILTS[bestIdx] ?? 1.0;
+    if (this.actorTiltCache.size > 8000) this.actorTiltCache.clear();
+    this.actorTiltCache.set(tKey, tilt);
+    return tilt;
+  }
 
   predictPretrainedAction(obs: number[], mask: Uint8Array): number {
     // Fast-path: if only 1 action is valid (e.g. single account remaining), skip 21k-FMA MLP
@@ -764,7 +860,7 @@ export class RlOptimizerService {
   private buildStepBaseContext(form: any, config?: Partial<RlConfig>, initTotalOverride?: number) {
     const parseNum = (v: any, fb = 0) => Number(String(v ?? fb).replace(/[^0-9.-]/g, '')) || 0;
     const startAge = Number(form?.currentAge) || config?.currentAge || 35;
-    const infRate = (Number(form?.inflationRate) || 2.5) / 100;
+    const infRate = (Number(form?.inflationRate) || 2.3) / 100;
     const maxY = config?.maxYears ?? 50;
     const cumInf = new Float64Array(maxY);
     let ci = 1.0;
@@ -789,6 +885,8 @@ export class RlOptimizerService {
       } : undefined,
       dynamicBudgetConfig: form?.dynamicBudgetConfig,
       incomeRecessionConfig: form?.incomeRecessionConfig,
+      indexIncomeToInflation: Boolean(config?.indexIncomeToInflation ?? form?.indexIncomeToInflation),
+      dynamicAggroConfig: form?.dynamicAggroConfig,
       backToWorkConfig: form?.enableBackToWork ? {
         enabled: true,
         years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)),
@@ -854,7 +952,7 @@ export class RlOptimizerService {
       marg: p.margMean,
       market: config.meanReturn
     };
-    const infStep = 1 + (state.inflationRate ?? 0.025);
+    const infStep = 1 + (state.inflationRate ?? 0.023);
     const baseCumInf = Math.pow(infStep, elapsed);
     const simState = this.mpcScratchState ?? (this.mpcScratchState = state.cloneAccountState());
     const mpcCtx = {
@@ -973,6 +1071,37 @@ export class RlOptimizerService {
     const rRrb = typeof annualReturn === 'number' ? 0.04 : (annualReturn.rrb ?? 0.04);
     const rCash = typeof annualReturn === 'number' ? 0.032 : (annualReturn.cash ?? 0.032);
     const rVsc = typeof annualReturn === 'number' ? 0.036 : (annualReturn.vsc ?? 0.036);
+    if (yearContext?.dynamicAggroConfig?.enabled) {
+      const da = yearContext.dynamicAggroConfig;
+      const cInfNow = yearContext.cumInflation ?? 1.0;
+      const realNwNow = (
+        state.accounts[0].getTotalValue() +
+        state.accounts[1].getTotalValue() +
+        state.accounts[2].getTotalValue() +
+        (yearContext.cashWedgeRef?.balance ?? 0)
+      ) / Math.max(1e-6, cInfNow);
+      const lowNw = Math.max(0, da.lowNw);
+      const midNw = Math.max(lowNw, da.midNw);
+      const highNw = Math.max(midNw, da.highNw);
+      const smooth = (t: number) => t * t * (3 - 2 * t);
+      let eqPct: number;
+      if (realNwNow <= lowNw) {
+        eqPct = da.lowEq;
+      } else if (realNwNow <= midNw) {
+        const t = midNw > lowNw ? (realNwNow - lowNw) / (midNw - lowNw) : 1;
+        eqPct = da.lowEq + (da.midEq - da.lowEq) * smooth(t);
+      } else if (realNwNow < highNw) {
+        const t = highNw > midNw ? (realNwNow - midNw) / (highNw - midNw) : 1;
+        eqPct = da.midEq + (da.highEq - da.midEq) * smooth(t);
+      } else {
+        eqPct = da.highEq;
+      }
+      const eqW = Math.max(0, Math.min(1, eqPct / 100));
+      const safeRet = 0.70 * rVsc + 0.30 * rCash;
+      rTfsa = eqW * rTfsa + (1 - eqW) * safeRet;
+      rRrsp = eqW * rRrsp + (1 - eqW) * safeRet;
+      rMarg = eqW * rMarg + (1 - eqW) * safeRet;
+    }
     if (yearContext?.enableTailRiskShield) {
       // #4: 15% Uncorrelated Tail Sleeve (10% CGL Gold + 5% XRB Real Return Bonds)
       const tailBlend = 0.10 * rGold + 0.05 * rRrb;
@@ -1128,7 +1257,29 @@ export class RlOptimizerService {
     let buybackMargDrawn = 0;
     let buybackTfsaDrawn = 0;
     let cashWedgeDrawn = 0;
-    let netGapForDivBb = Math.max(0, effectiveSpend - (state.income + govBenefitsTotal));
+    let fallbackWorkIncome = 0;
+    const btw = yearContext?.backToWorkConfig;
+    if (btw?.enabled && btw.annualIncome > 0 && btw.years > 0) {
+      const stAny = state as any;
+      const lastRetireAge = stAny._btwRetireAge ?? btw.startAge;
+      const yrsSinceRetire = age - lastRetireAge;
+      const triggerNom = btw.triggerBalance * cumInf;
+      const recoverNom = (btw.recoverBalance ?? btw.triggerBalance / 0.8) * cumInf;
+      if (!stAny._btwActive && yrsSinceRetire >= 0 && yrsSinceRetire < btw.years && totalPortfolio < triggerNom) {
+        stAny._btwActive = true;
+      }
+      if (stAny._btwActive) {
+        if (totalPortfolio >= recoverNom) {
+          stAny._btwActive = false;
+          // Reset the N-year re-entry window every time you retire again after working
+          stAny._btwRetireAge = age;
+        } else {
+          fallbackWorkIncome = btw.annualIncome * cumInf;
+        }
+      }
+    }
+    const indexedIncome = state.income * (yearContext?.indexIncomeToInflation ? cumInf : 1.0);
+    let netGapForDivBb = Math.max(0, effectiveSpend - (indexedIncome + fallbackWorkIncome + govBenefitsTotal));
     if (yearContext?.enableDividendStability && netGapForDivBb > 0) {
       nonRegDivUsedForSpend = Math.min(netGapForDivBb, margDividends);
       const tfsaDivAvail = Math.min(tfsa.principalAmount, tfsa.getTotalValue() * Math.max(0.015, state.dividendYield));
@@ -1176,7 +1327,7 @@ export class RlOptimizerService {
         effectiveSpend = Math.max(0, effectiveSpend - wCash);
       } else if (!isDownYr && rMkt > 0.06) {
         const wedgeYrs = yearContext?.cashWedgeYears ?? 1.0;
-        const desiredWedge = wedgeYrs > 0 ? wedgeYrs * Math.max(0, baseSpend - state.income) : 0;
+        const desiredWedge = wedgeYrs > 0 ? wedgeYrs * Math.max(0, baseSpend - indexedIncome) : 0;
         if (wedge.balance < desiredWedge && marg.getTotalValue() > 10000) {
           const refill = Math.min(desiredWedge - wedge.balance, marg.getTotalValue() * 0.15);
           const mTot = marg.getTotalValue();
@@ -1189,28 +1340,10 @@ export class RlOptimizerService {
     }
 
     // Temporarily include CPP + OAS in state.income and effectiveSpend in state.postTaxAmountNeededPerYear
-    let fallbackWorkIncome = 0;
-    const btw = yearContext?.backToWorkConfig;
-    if (btw?.enabled && btw.annualIncome > 0 && btw.years > 0) {
-      const yrsElapsed = age - btw.startAge;
-      const triggerNom = btw.triggerBalance * cumInf;
-      const recoverNom = (btw.recoverBalance ?? btw.triggerBalance / 0.8) * cumInf;
-      const stAny = state as any;
-      if (yrsElapsed >= 0 && yrsElapsed < btw.years && totalPortfolio < triggerNom) {
-        stAny._btwActive = true;
-      }
-      if (stAny._btwActive) {
-        if (totalPortfolio >= recoverNom) {
-          stAny._btwActive = false;
-        } else {
-          fallbackWorkIncome = btw.annualIncome * cumInf;
-        }
-      }
-    }
     let preForcedRrif = 0; if (benefits && benefits.enableRrifMinimums && age >= 71 && rrsp.principalAmount > 0.01) { const mandatoryMin = getMandatoryRrifMinimum(age, startOfYearRrsp); preForcedRrif = Math.min(rrsp.principalAmount, mandatoryMin); rrsp.principalAmount -= preForcedRrif; } const origIncome = state.income;
     const recCfg = yearContext?.incomeRecessionConfig;
     const recMult = (recCfg?.enabled && recCfg.cutPct > 0 && rMkt < -0.05) ? Math.max(0, 1 - (recCfg.cutPct / 100) * Math.min(1, (-rMkt - 0.05) / 0.15)) : 1.0;
-    const baseIncome = origIncome * recMult + fallbackWorkIncome;
+    const baseIncome = indexedIncome * recMult + fallbackWorkIncome;
     state.income = baseIncome + govBenefitsTotal + preForcedRrif;
     state.postTaxAmountNeededPerYear = effectiveSpend;
     let actionPct = percentages;
@@ -1343,7 +1476,7 @@ export class RlOptimizerService {
     const tfsaOnlyShift = meltMode === 'tfsa_only' || meltMode === 'spend_rrsp_first';
     if (meltCeilingReal > 0 && meltMode !== 'none' && age < 71 && rrsp.principalAmount > 500) {
       const yrsTo71 = Math.max(1, 71 - age);
-      const inflEst = Math.max(0.015, state.inflationRate || 0.025);
+      const inflEst = Math.max(0.015, state.inflationRate || 0.023);
       const projAt71Real = (rrsp.principalAmount * Math.pow(1 + Math.max(0.03, state.interestRate), yrsTo71)) / (cumInf * Math.pow(1 + inflEst, yrsTo71));
       const tfsaAnnualRoom = 7000 * cumInf;
       const rawHeadroom = Math.max(0, meltCeilingReal * cumInf - taxableIncome);
@@ -1472,7 +1605,8 @@ export class RlOptimizerService {
         taxableCapGains,
         grossedUpDiv,
         taxableIncome,
-        incomeTax
+        incomeTax,
+        btwWorked: fallbackWorkIncome > 0
       };
     }
 
@@ -1495,7 +1629,8 @@ export class RlOptimizerService {
       taxableCapGains,
       grossedUpDiv,
       taxableIncome,
-      incomeTax
+      incomeTax,
+      btwWorked: fallbackWorkIncome > 0
     };
   }
 
@@ -1649,7 +1784,7 @@ export class RlOptimizerService {
         cashWedgeRef: initCashWedge,
         cashWedgeYears: config.cashWedgeYears,
         floorLockAmount: config.floorLockAmount,
-        spendPctConfig: config.spendPctConfig, dynamicBudgetConfig: config.dynamicBudgetConfig, incomeRecessionConfig: config.incomeRecessionConfig,
+        spendPctConfig: config.spendPctConfig, dynamicBudgetConfig: config.dynamicBudgetConfig, incomeRecessionConfig: config.incomeRecessionConfig, indexIncomeToInflation: config.indexIncomeToInflation, dynamicAggroConfig: config.dynamicAggroConfig,
         backToWorkConfig: config.backToWorkConfig,
         rrspMeltdownCeilingReal: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownCeilingReal || 0) : 0,
         rrspMeltdownMode: (modelType === 'rl' || modelType === 'mpc') ? (config.rrspMeltdownMode || 'none') : 'none'
@@ -2108,7 +2243,7 @@ export class RlOptimizerService {
     const runPolicy = (
       path: AccountReturnStep[],
       pickAction: (st: AccountState, year: number, lastRet: number) => [number, number, number],
-      opts: { useMeltdown?: boolean; trackAccounts?: boolean; trackLegacy?: boolean }
+      opts: { useMeltdown?: boolean; trackAccounts?: boolean; trackLegacy?: boolean; useDynamicEquityTilt?: boolean; useDynamicMeltdown?: boolean }
     ) => {
       const state = baseState.cloneAccountState();
       const cashWedgeRef = initCashWedge(state);
@@ -2116,6 +2251,7 @@ export class RlOptimizerService {
       let lifespan = 0;
       let taxes = 0;
       let afterTaxDrawn = 0;
+      let btwYearsWorked = 0;
       let depleted = false;
       const series = new Array<number>(config.maxYears + 1).fill(0);
       const sTfsa = opts.trackAccounts ? new Array<number>(config.maxYears + 1).fill(0) : null;
@@ -2140,9 +2276,35 @@ export class RlOptimizerService {
         stepCtx.age = evalStartAge + year;
         stepCtx.cumInflation = evalCumInf[year];
         stepCtx.yearIndex = year;
-        const stepRes = this.stepEnvironment(state, pct, path[year], stepCtx);
+        let yrRet = path[year];
+        if (opts.useDynamicEquityTilt && config.enableTailRiskShield !== false) {
+          const obs26 = this.encodeObs20(state, year, lastReturn, config);
+          // Regime-gated: stay 100% in chosen ETF when cushion is healthy; only allow defensive bond tilt
+          // during tight runway (< ~10 yrs) or sharp post-crash stress (zRet < -0.45)
+          const inStressRegime = (obs26[3] || 1) < 0.35 || (obs26[5] || 0) < -0.45;
+          const eqW = inStressRegime ? Math.max(0.75, this.predictDynamicEquityTilt(obs26)) : 1.0;
+          if (eqW < 0.995) {
+            const bRet = yrRet.vsc ?? 0.036;
+            yrRet = {
+              ...yrRet,
+              tfsa: eqW * yrRet.tfsa + (1 - eqW) * bRet,
+              rrsp: eqW * yrRet.rrsp + (1 - eqW) * bRet,
+              marg: eqW * yrRet.marg + (1 - eqW) * bRet
+            };
+          }
+        }
+        if (opts.useDynamicMeltdown && state.accounts[1].getTotalValue() > 1000) {
+          const obsM = this.encodeObs20(state, year, lastReturn, config);
+          const dynCeil = this.predictDynamicMeltdownCeiling(obsM);
+          if (dynCeil !== null) {
+            stepCtx.rrspMeltdownCeilingReal = dynCeil;
+            stepCtx.rrspMeltdownMode = dynCeil > 0 ? 'full_melt' : 'none';
+          }
+        }
+        const stepRes = this.stepEnvironment(state, pct, yrRet, stepCtx);
         lifespan += stepRes.survivedFraction;
         taxes += stepRes.taxesPaid;
+        if (stepRes.btwWorked) btwYearsWorked++;
         if (opts.trackLegacy) {
           afterTaxDrawn += Math.max(0, stepRes.wTfsa + stepRes.wRrsp + stepRes.wMarg + (stepRes.incomeBase || 0) + (stepRes.govBenefits || 0) + (stepRes.dividendsCash || 0) - stepRes.taxesPaid);
         }
@@ -2175,9 +2337,10 @@ export class RlOptimizerService {
         netLegacy = est.totalCombinedLegacy;
         deathTax = est.terminalTaxPaid;
       }
-      return { lifespan, taxes, afterTaxDrawn, netLegacy, deathTax, series, sTfsa, sRrsp, sMarg };
+      return { lifespan, taxes, afterTaxDrawn, netLegacy, deathTax, btwYearsWorked, series, sTfsa, sRrsp, sMarg };
     };
 
+    const rlBtwYearsArr: number[] = [];
     const crashThresh = config.meanReturn - config.stdDev * 0.75;
     const boomThresh = config.meanReturn + config.stdDev * 0.75;
     for (let r = 0; r < config.evalRuns; r++) {
@@ -2190,8 +2353,8 @@ export class RlOptimizerService {
         const bucket = lastRet < crashThresh ? regimeSums.crash : lastRet > boomThresh ? regimeSums.boom : regimeSums.normal;
         bucket.tfsa += chosenPct[0]; bucket.rrsp += chosenPct[1]; bucket.marg += chosenPct[2]; bucket.count++;
         return ACTION_SIMPLEX[bestIdx];
-      }, { useMeltdown: true, trackAccounts: true, trackLegacy: true });
-      rlLifespans.push(rlRes.lifespan); rlTaxes.push(rlRes.taxes); rlAfterTaxArr.push(rlRes.afterTaxDrawn);
+      }, { useMeltdown: true, trackAccounts: true, trackLegacy: true, useDynamicEquityTilt: false, useDynamicMeltdown: false });
+      rlLifespans.push(rlRes.lifespan); rlTaxes.push(rlRes.taxes); rlAfterTaxArr.push(rlRes.afterTaxDrawn); rlBtwYearsArr.push(rlRes.btwYearsWorked);
       rlNetLegacyArr.push(rlRes.netLegacy); rlDeathTaxArr.push(rlRes.deathTax); rlAllSeries.push(rlRes.series);
       rlTfsaSeries.push(rlRes.sTfsa!); rlRrspSeries.push(rlRes.sRrsp!); rlMargSeries.push(rlRes.sMarg!);
 
@@ -2330,7 +2493,17 @@ export class RlOptimizerService {
       avgLifespanGainVsMpc: rlStats.avgLifespan - mpcStats.avgLifespan,
       pathComparison,
       densityCloud,
-      strategyPlaybook
+      strategyPlaybook,
+      btwStats: (() => {
+        if (!evalBaseCtx.backToWorkConfig?.enabled || !rlBtwYearsArr.length) return undefined;
+        const sorted = [...rlBtwYearsArr].sort((a, b) => a - b);
+        const trig = sorted.filter(y => y > 0);
+        const triggeredPct = Math.round((trig.length / sorted.length) * 100);
+        const avgYearsWhenTriggered = trig.length ? Number((trig.reduce((a, b) => a + b, 0) / trig.length).toFixed(1)) : 0;
+        const worst25PctYears = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.975))] || 0;
+        const maxYears = sorted[sorted.length - 1] || 0;
+        return { triggeredPct, avgYearsWhenTriggered, worst25PctYears, maxYears };
+      })()
     };
   }
 
