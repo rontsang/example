@@ -101,6 +101,7 @@
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
             &#9679; Computing case {{ mcRefiningCount }}
           </span>
+          <span *ngIf="inputData?.enableBackToWork && result?.btwStats as bs" style="font-size:11px; color:var(--nr-accent, #88c0d0); font-family:var(--nr-font-num, 'Roboto Mono', monospace); white-space:nowrap; margin-right:auto; padding:2px 8px; border-radius:6px; background:rgba(136,192,208,0.1); border:1px solid rgba(136,192,208,0.22);" title="Actual Back-to-Work activations across Monte Carlo paths (each path returns to retirement once recovered)">Back-to-Work: {{ bs.triggeredPct }}% of runs<ng-container *ngIf="bs.triggeredPct > 0"> &middot; Avg {{ bs.avgYearsWhenTriggered }}y &middot; Worst 2.5%: {{ bs.worst25PctYears }}y (Max {{ bs.maxYears }}y)</ng-container></span>
           <div class="chart-settings-wrap" (mouseenter)="openChartSettings()" (mouseleave)="scheduleCloseChartSettings()">
             <button type="button" class="chart-settings-btn" [class.active]="chartSettingsOpen" (click)="toggleChartSettings()" title="Chart display settings" aria-label="Chart display settings">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -201,10 +202,10 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
-          <div class="frontier-metric-toggle" role="group" aria-label="Worst-case axis metric">
-            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'p10'" (click)="setFrontierXMetric('p10')">Worst 10%</button>
-            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'cvar10'" (click)="setFrontierXMetric('cvar10')">Tail Avg</button>
-            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'dd'" (click)="setFrontierXMetric('dd')">Max DD %</button>
+          <div class="frontier-metric-toggle" role="group" aria-label="Frontier view mode">
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'curves'" (click)="setFrontierXMetric('curves')">0?100% Curves</button>
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'dd'" (click)="setFrontierXMetric('dd')">Drawdown Frontier</button>
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'p10'" (click)="setFrontierXMetric('p10')">P10 vs Median</button>
           </div>
         </div>
         <div class="canvas-holder frontier-canvas-holder">

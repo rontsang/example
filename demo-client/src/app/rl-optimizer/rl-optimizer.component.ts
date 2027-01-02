@@ -136,7 +136,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
   outputTab: 'networth' | 'burndown' | 'allocation' | 'frontier' = 'networth';
   safetyFrontierChart: any = null;
-  frontierXMetric: 'p10' | 'cvar10' | 'dd' = 'p10';
+  frontierXMetric: 'curves' | 'dd' | 'p10' = 'curves';
   accountBurndownChart: any = null;
   showHeatmap: boolean = true;
   showLines: boolean = true;
@@ -3882,35 +3882,150 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     });
   }
 
-  setFrontierXMetric(m: 'p10' | 'cvar10' | 'dd'): void {
+  setFrontierXMetric(m: 'curves' | 'dd' | 'p10'): void {
     this.frontierXMetric = m;
     this.renderSafetyFrontierChart();
+  }
+
+  private _frontierSweepKey = '';
+  private _frontierSweepPts: {
+    eqPct: number;
+    label: string;
+    mix: string;
+    p50: number;
+    p10: number;
+    p025: number;
+    cvar10: number;
+    maxDdPct: number;
+    passesFloor: boolean;
+  }[] = [];
+
+  private computeFullFrontierSweep() {
+    const inp = this.inputData || {};
+    const tfsa0 = Math.max(0, Number(String(inp.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+    const rrsp0 = Math.max(0, Number(String(inp.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+    const marg0 = Math.max(0, Number(String(inp.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+    const startBal = Math.max(10_000, tfsa0 + rrsp0 + marg0);
+    const spend0 = Math.max(0, Number(String(inp.amountPerYear ?? 65000).replace(/[^0-9.-]/g, '')) || 65000);
+    const inc0 = Math.max(0, Number(String(inp.income ?? 0).replace(/[^0-9.-]/g, '')) || 0);
+    const floorAmt = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
+    const yrs = Math.max(5, Math.min(45, (Number(this.lifeExpectancy) || 85) - (Number(this.currentAge) || 35)));
+    const key = `${Math.round(startBal)}|${Math.round(spend0)}|${Math.round(inc0)}|${Math.round(floorAmt)}|${yrs}|${this.dollarMode}`;
+    if (key === this._frontierSweepKey && this._frontierSweepPts.length) return this._frontierSweepPts;
+
+    // 11-point full spectrum: 0% Equity (CASH/VAB) -> 100% Equity (VEQT/VOO/HXS)
+    const eqSteps = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    const mixName = (e: number) =>
+      e === 0 ? 'CASH / VAB (0/100)' :
+      e <= 20 ? `VSC / VAB (${e}/${100 - e})` :
+      e <= 40 ? `VCNS (${e}/${100 - e})` :
+      e <= 60 ? `VBAL (${e}/${100 - e})` :
+      e <= 80 ? `VGRO (${e}/${100 - e})` :
+      e < 100 ? `VEQT+VAB (${e}/${100 - e})` :
+      'VEQT / VOO / HXS (100/0)';
+
+    // Deterministic seeded Box-Muller correlated equity/bond MC (80 paths x horizon)
+    const nPaths = 80;
+    let seed = 424242;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return (seed + 0.5) / 4294967296; };
+    const randN = () => {
+      const u1 = Math.max(1e-7, rand());
+      const u2 = rand();
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    const eqShocks: number[][] = [];
+    const bdShocks: number[][] = [];
+    for (let p = 0; p < nPaths; p++) {
+      const es = new Array<number>(yrs);
+      const bs = new Array<number>(yrs);
+      for (let y = 0; y < yrs; y++) {
+        const z1 = randN();
+        const z2 = randN();
+        // Slight negative correlation (-0.15) between stocks & high-grade bonds, real returns net of ~2.5% CPI
+        es[y] = 0.068 + 0.165 * z1;
+        bs[y] = 0.018 + 0.055 * (-0.15 * z1 + 0.988 * z2);
+      }
+      eqShocks.push(es);
+      bdShocks.push(bs);
+    }
+
+    const qAt = (arr: number[], q: number) => arr[Math.max(0, Math.min(arr.length - 1, Math.floor(q * (arr.length - 1))))] || 0;
+    const inflMult = this.dollarMode === 'real' ? 1 : Math.pow(1.025, yrs);
+    const pts = eqSteps.map(eqPct => {
+      const wE = eqPct / 100;
+      const wB = 1 - wE;
+      const endVals: number[] = [];
+      const minVals: number[] = [];
+      const maxDds: number[] = [];
+      const netDraw = Math.max(0, spend0 - inc0 * 0.78);
+      for (let p = 0; p < nPaths; p++) {
+        let bal = startBal;
+        let peak = startBal;
+        let minB = startBal;
+        let maxDd = 0;
+        for (let y = 0; y < yrs; y++) {
+          const r = wE * eqShocks[p][y] + wB * bdShocks[p][y];
+          bal = Math.max(0, bal * (1 + r) - netDraw);
+          if (bal > peak) peak = bal;
+          if (bal < minB) minB = bal;
+          const dd = peak > 0 ? ((peak - bal) / peak) * 100 : 100;
+          if (dd > maxDd) maxDd = dd;
+        }
+        endVals.push(bal * inflMult);
+        minVals.push(minB);
+        maxDds.push(maxDd);
+      }
+      endVals.sort((a, b) => a - b);
+      minVals.sort((a, b) => a - b);
+      maxDds.sort((a, b) => a - b);
+      const p50 = Math.round(qAt(endVals, 0.50));
+      const p10 = Math.round(qAt(endVals, 0.10));
+      const p025 = Math.round(qAt(endVals, 0.025));
+      const tailCut = Math.max(1, Math.floor(nPaths * 0.10));
+      const cvar10 = Math.round(endVals.slice(0, tailCut).reduce((a, b) => a + b, 0) / tailCut);
+      const maxDdPct = Number(qAt(maxDds, 0.90).toFixed(1));
+      const worstMinP10 = qAt(minVals, 0.10);
+      return {
+        eqPct,
+        label: `${eqPct}% Equity`,
+        mix: mixName(eqPct),
+        p50,
+        p10,
+        p025,
+        cvar10,
+        maxDdPct,
+        passesFloor: floorAmt <= 0 || worstMinP10 >= floorAmt
+      };
+    });
+
+    this._frontierSweepKey = key;
+    this._frontierSweepPts = pts;
+    return pts;
   }
 
   private _frontierSummaryKey = '';
   private _frontierSummaryVal: { role: string; color: string; label: string; p50: string; p10: string; dd: string }[] = [];
   get frontierSummaryCards(): { role: string; color: string; label: string; p50: string; p10: string; dd: string }[] {
-    const plans: TargetGoalPlan[] = (this.goalResult as any)?.allPlans || this.goalResult?.plans || [];
-    if (!plans.length) return [];
-    const key = `${plans.length}|${this.dollarMode}|${plans[0]?.p50BalanceAtN}|${this.goalResult?.bestPlan?.id}`;
+    const pts = this.computeFullFrontierSweep();
+    if (!pts.length) return [];
+    const key = `${this._frontierSweepKey}|${pts.length}`;
     if (key === this._frontierSummaryKey && this._frontierSummaryVal.length) return this._frontierSummaryVal;
-    const yrs = Math.max(1, (this.goalResult as any)?.targetYears || this.goalHorizonYears || 10);
-    const adj = (v: number) => Math.round(this.dollarMode === 'real' ? toRealDollars(v, yrs, 0.025) : v);
-    const byCons = [...plans].sort((a, b) => a.maxDrawdownP90Pct - b.maxDrawdownP90Pct)[0];
-    const byAgg = [...plans].sort((a, b) => b.p50BalanceAtN - a.p50BalanceAtN)[0];
-    const best = this.goalResult?.bestPlan || plans[0];
-    const mk = (role: string, color: string, p: TargetGoalPlan) => ({
+    const cons = pts[0];
+    const agg = pts[pts.length - 1];
+    const passing = pts.filter(p => p.passesFloor);
+    const best = (passing.length ? passing[passing.length - 1] : [...pts].sort((a, b) => b.p10 - a.p10)[0]);
+    const mk = (role: string, color: string, p: typeof cons) => ({
       role,
       color,
-      label: `${p.tfsaEtf} / ${p.rrspEtf} / ${p.margEtf}`,
-      p50: this.fmtShort(adj(p.p50BalanceAtN)),
-      p10: this.fmtShort(adj(p.p10BalanceAtN)),
-      dd: `-${p.maxDrawdownP90Pct.toFixed(0)}%`
+      label: p.mix,
+      p50: this.fmtShort(p.p50),
+      p10: this.fmtShort(p.p10),
+      dd: `-${p.maxDdPct.toFixed(0)}%`
     });
     const out = [
-      mk('Most Conservative', '#34d399', byCons),
-      mk('Recommended', '#fbbf24', best),
-      mk('Max Growth', '#a78bfa', byAgg)
+      mk('Most Conservative (0% Eq)', '#34d399', cons),
+      mk(`Optimal (${best.eqPct}% Eq)`, '#fbbf24', best),
+      mk('Max Growth (100% Eq)', '#a78bfa', agg)
     ];
     this._frontierSummaryKey = key;
     this._frontierSummaryVal = out;
@@ -3919,73 +4034,166 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
 
   renderSafetyFrontierChart(): void {
     const canvas = document.getElementById('RlSafetyFrontierChart') as HTMLCanvasElement | null;
-    const plans: TargetGoalPlan[] = (this.goalResult as any)?.allPlans || this.goalResult?.plans || [];
-    if (!canvas || !plans.length) return;
+    const pts = this.computeFullFrontierSweep();
+    if (!canvas || !pts.length) return;
     if (this.safetyFrontierChart) { this.safetyFrontierChart.destroy(); this.safetyFrontierChart = null; }
-    const yrs = Math.max(1, (this.goalResult as any)?.targetYears || this.goalHorizonYears || 10);
-    const adj = (v: number) => Math.round(this.dollarMode === 'real' ? toRealDollars(v, yrs, 0.025) : v);
+
     const metric = this.frontierXMetric;
-    const getX = (p: TargetGoalPlan) => metric === 'p10' ? adj(p.p10BalanceAtN) : metric === 'cvar10' ? adj(p.cvar10BalanceAtN) : -Number(p.maxDrawdownP90Pct.toFixed(1));
-    const getY = (p: TargetGoalPlan) => adj(p.p50BalanceAtN);
-    const riskColor = (dd: number) => dd <= 12 ? '#34d399' : dd <= 22 ? '#38bdf8' : dd <= 32 ? '#a78bfa' : '#f59e0b';
-
-    const allPts = plans.map(p => ({ x: getX(p), y: getY(p), plan: p, color: riskColor(p.maxDrawdownP90Pct) }));
-    // Compute upper Pareto frontier (non-dominated in both X and Y)
-    const sorted = [...allPts].sort((a, b) => a.x - b.x || b.y - a.y);
-    const pareto: typeof allPts = [];
-    for (let i = sorted.length - 1; i >= 0; i--) {
-      if (!pareto.length || sorted[i].y > pareto[pareto.length - 1].y) {
-        pareto.push(sorted[i]);
-      }
-    }
-    pareto.reverse();
-    const bestId = this.goalResult?.bestPlan?.id;
-    const winnerPt = allPts.find(pt => pt.plan.id === bestId);
+    const passing = pts.filter(p => p.passesFloor);
+    const bestPt = passing.length ? passing[passing.length - 1] : [...pts].sort((a, b) => b.p10 - a.p10)[0];
     const floorAmt = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
-    const fmtM = (n: number) => Math.abs(n) >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : Math.abs(n) >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
-    const xLabel = metric === 'p10'
-      ? `Worst-10% Case (P10 at Year ${yrs}, ${this.dollarMode === 'real' ? "Today's $" : 'Future $'}) ? Further Right = Safer`
-      : metric === 'cvar10'
-        ? `Tail Average (CVaR-10% at Year ${yrs}, ${this.dollarMode === 'real' ? "Today's $" : 'Future $'}) ? Further Right = Safer`
-        : 'Worst-10% Max Drawdown (%) ? Further Right (closer to 0%) = More Conservative';
+    const fmtM = (n: number) => Math.abs(n) >= 1e6 ? '$' + (n / 1e6).toFixed(1) + 'M' : Math.abs(n) >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
+    const dollarLbl = this.dollarMode === 'real' ? "Today's $" : 'Future $';
 
+    if (metric === 'curves') {
+      // Full 0% -> 100% Equity Frontier Curves: Median (P50), Worst 10% (P10), Worst 2.5% (Crash)
+      this.safetyFrontierChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels: pts.map(p => `${p.eqPct}%`),
+          datasets: [
+            {
+              label: 'Median (P50)',
+              data: pts.map(p => Math.max(10_000, p.p50)),
+              borderColor: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.10)',
+              pointBackgroundColor: '#38bdf8',
+              pointBorderColor: '#0f172a',
+              pointRadius: 4,
+              pointHoverRadius: 6,
+              borderWidth: 2.5,
+              tension: 0.32,
+              fill: false
+            },
+            {
+              label: 'Worst 10% (P10)',
+              data: pts.map(p => Math.max(10_000, p.p10)),
+              borderColor: '#fbbf24',
+              backgroundColor: 'rgba(251, 191, 36, 0.10)',
+              pointBackgroundColor: '#fbbf24',
+              pointBorderColor: '#0f172a',
+              pointRadius: 4,
+              pointHoverRadius: 6,
+              borderWidth: 2.2,
+              borderDash: [5, 3],
+              tension: 0.32,
+              fill: false
+            },
+            {
+              label: 'Worst 2.5% (Crash)',
+              data: pts.map(p => Math.max(10_000, p.p025)),
+              borderColor: '#f87171',
+              backgroundColor: 'rgba(248, 113, 113, 0.08)',
+              pointBackgroundColor: '#f87171',
+              pointBorderColor: '#0f172a',
+              pointRadius: 3.5,
+              pointHoverRadius: 6,
+              borderWidth: 2,
+              borderDash: [2, 3],
+              tension: 0.32,
+              fill: 'origin'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          animation: { duration: 320, easing: 'easeOutQuart' },
+          plugins: {
+            colors: { enabled: false },
+            legend: { position: 'top', labels: { color: '#d8dee9', boxWidth: 12, padding: 10, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                title: (items: any[]) => {
+                  const idx = items?.[0]?.dataIndex ?? 0;
+                  const pt = pts[idx];
+                  return pt ? `${pt.eqPct}% Equity ? ${pt.mix}  (Max DD: -${pt.maxDdPct}%)` : '';
+                },
+                label: (ctx: any) => ` ${ctx.dataset.label}: ${fmtM(Number(ctx.parsed?.y ?? 0))}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              title: { display: true, text: 'Equity Allocation (0% Conservative ? 100% Max Growth)', color: '#a3a09a', font: { size: 11 } },
+              ticks: { color: '#a3a09a' },
+              grid: { color: 'rgba(255,255,255,0.06)' },
+              border: { color: 'rgba(255,255,255,0.06)' }
+            },
+            y: {
+              type: 'logarithmic',
+              title: { display: true, text: `Ending Wealth at Age ${this.lifeExpectancy} (${dollarLbl}, Log Scale)`, color: '#a3a09a', font: { size: 11 } },
+              ticks: {
+                color: '#a3a09a',
+                callback: (v: any) => {
+                  const n = Number(v);
+                  if (n <= 0) return '';
+                  const mag = Math.pow(10, Math.floor(Math.log10(n)));
+                  const mant = n / mag;
+                  if (![1, 2, 5].some(k => Math.abs(mant - k) <= k * 0.03)) return '';
+                  return fmtM(n);
+                }
+              },
+              grid: { color: 'rgba(255,255,255,0.06)' },
+              border: { color: 'rgba(255,255,255,0.06)' }
+            }
+          }
+        },
+        plugins: [{
+          id: 'frontierCurvesFloor',
+          afterDatasetsDraw: (chart: any) => {
+            if (floorAmt <= 0) return;
+            const yScale = chart.scales?.y;
+            const area = chart.chartArea;
+            if (!yScale || !area) return;
+            const yPx = yScale.getPixelForValue(floorAmt);
+            if (yPx < area.top || yPx > area.bottom) return;
+            const c = chart.ctx;
+            c.save();
+            c.strokeStyle = 'rgba(248, 113, 113, 0.75)';
+            c.lineWidth = 1.4;
+            c.setLineDash([5, 4]);
+            c.beginPath();
+            c.moveTo(area.left, yPx);
+            c.lineTo(area.right, yPx);
+            c.stroke();
+            c.setLineDash([]);
+            c.fillStyle = '#f87171';
+            c.font = '600 10.5px "Roboto Mono", monospace';
+            c.textAlign = 'right';
+            c.fillText(`Floor ${fmtM(floorAmt)}`, area.left - 8, yPx + 3);
+            c.restore();
+          }
+        }]
+      });
+      return;
+    }
+
+    // Classic Smooth Risk-vs-Return Efficient Frontier Curve (0% Eq -> 100% Eq)
+    const isDd = metric === 'dd';
+    const riskColor = (e: number) => e <= 20 ? '#34d399' : e <= 50 ? '#38bdf8' : e <= 80 ? '#a78bfa' : '#f59e0b';
+    const curvePts = pts.map(p => ({ x: isDd ? p.maxDdPct : p.p10, y: p.p50, pt: p, color: riskColor(p.eqPct) }));
     this.safetyFrontierChart = new Chart(canvas, {
       type: 'scatter',
       data: {
         datasets: [
           {
-            label: 'Pareto Frontier',
+            label: 'Efficient Frontier (0% ? 100% Equity)',
             type: 'line' as any,
-            data: pareto.map(p => ({ x: p.x, y: p.y })),
-            borderColor: 'rgba(56, 189, 248, 0.72)',
-            borderWidth: 2,
-            borderDash: [5, 4],
-            pointRadius: 0,
-            fill: false,
-            tension: 0.2,
-            order: 3
-          },
-          {
-            label: 'Strategies (Conservative ? Aggressive)',
-            data: allPts.filter(p => p.plan.id !== bestId),
-            pointBackgroundColor: allPts.filter(p => p.plan.id !== bestId).map(p => p.color),
+            data: curvePts,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56, 189, 248, 0.12)',
+            pointBackgroundColor: curvePts.map(c => c.color),
             pointBorderColor: '#0f172a',
             pointBorderWidth: 1.5,
-            pointRadius: 6.5,
-            pointHoverRadius: 8.5,
-            order: 2
-          },
-          ...(winnerPt ? [{
-            label: 'Recommended Winner',
-            data: [winnerPt],
-            pointStyle: 'star',
-            pointBackgroundColor: '#fbbf24',
-            pointBorderColor: '#ffffff',
-            pointBorderWidth: 1.5,
-            pointRadius: 11,
-            pointHoverRadius: 13,
-            order: 1
-          }] : [])
+            pointRadius: curvePts.map(c => c.pt.eqPct === bestPt.eqPct ? 9 : 5.5),
+            pointStyle: curvePts.map(c => c.pt.eqPct === bestPt.eqPct ? 'star' : 'circle'),
+            pointHoverRadius: 8,
+            borderWidth: 2.4,
+            tension: 0.32,
+            fill: false
+          }
         ]
       },
       options: {
@@ -3994,25 +4202,23 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         animation: { duration: 320, easing: 'easeOutQuart' },
         plugins: {
           colors: { enabled: false },
-          legend: {
-            position: 'top',
-            labels: { color: '#d8dee9', boxWidth: 11, padding: 10, font: { size: 11 } }
-          },
+          legend: { position: 'top', labels: { color: '#d8dee9', boxWidth: 12, padding: 10, font: { size: 11 } } },
           tooltip: {
             callbacks: {
               title: (items: any[]) => {
-                const pl: TargetGoalPlan | undefined = items?.[0]?.raw?.plan;
-                return pl ? `${(pl as any).name || (pl as any).allocationRecipe || 'Strategy'} (${pl.tfsaEtf} / ${pl.rrspEtf} / ${pl.margEtf})` : '';
+                const pt = items?.[0]?.raw?.pt;
+                return pt ? `${pt.eqPct}% Equity ? ${pt.mix}` : '';
               },
               label: (ctx: any) => {
-                const pl: TargetGoalPlan | undefined = ctx?.raw?.plan;
-                if (!pl) return '';
+                const pt = ctx?.raw?.pt;
+                if (!pt) return '';
                 return [
-                  `Median (P50): ${fmtM(adj(pl.p50BalanceAtN))}`,
-                  `Worst 10% (P10): ${fmtM(adj(pl.p10BalanceAtN))}`,
-                  `Tail Avg (CVaR-10): ${fmtM(adj(pl.cvar10BalanceAtN))}`,
-                  `Max Drawdown (P90): -${pl.maxDrawdownP90Pct.toFixed(1)}%`,
-                  `Safety Floor: ${pl.passesPrincipalCheck ? 'PASS' : 'BREACH'}`
+                  `Median (P50): ${fmtM(pt.p50)}`,
+                  `Worst 10% (P10): ${fmtM(pt.p10)}`,
+                  `Worst 2.5% (Crash): ${fmtM(pt.p025)}`,
+                  `Tail Avg (CVaR-10): ${fmtM(pt.cvar10)}`,
+                  `Max Drawdown (P90): -${pt.maxDdPct}%`,
+                  `Safety Floor: ${pt.passesFloor ? 'PASS' : 'BREACH'}`
                 ];
               }
             }
@@ -4020,48 +4226,31 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         },
         scales: {
           x: {
-            title: { display: true, text: xLabel, color: '#a3a09a', font: { size: 11 } },
+            min: isDd ? 0 : 0,
+            title: {
+              display: true,
+              text: isDd
+                ? 'Worst-10% Max Drawdown (% Peak-to-Trough) ? Left = Safer, Right = Riskier'
+                : `Worst-10% Ending Balance (P10, ${dollarLbl}) ? Further Right = Higher Safety`,
+              color: '#a3a09a',
+              font: { size: 11 }
+            },
             ticks: {
               color: '#a3a09a',
-              callback: (v: any) => metric === 'dd' ? `${Number(v).toFixed(0)}%` : fmtM(Number(v))
+              callback: (v: any) => isDd ? `-${Number(v).toFixed(0)}%` : fmtM(Number(v))
             },
             grid: { color: 'rgba(255,255,255,0.06)' },
             border: { color: 'rgba(255,255,255,0.06)' }
           },
           y: {
-            title: { display: true, text: `Median Balance (P50 at Year ${yrs})`, color: '#a3a09a', font: { size: 11 } },
+            beginAtZero: true,
+            title: { display: true, text: `Median Ending Balance (P50, ${dollarLbl})`, color: '#a3a09a', font: { size: 11 } },
             ticks: { color: '#a3a09a', callback: (v: any) => fmtM(Number(v)) },
             grid: { color: 'rgba(255,255,255,0.06)' },
             border: { color: 'rgba(255,255,255,0.06)' }
           }
         }
-      },
-      plugins: [{
-        id: 'frontierFloorLine',
-        afterDatasetsDraw: (chart: any) => {
-          if (metric === 'dd' || floorAmt <= 0) return;
-          const xScale = chart.scales?.x;
-          const area = chart.chartArea;
-          if (!xScale || !area) return;
-          const xPx = xScale.getPixelForValue(floorAmt);
-          if (xPx < area.left || xPx > area.right) return;
-          const c = chart.ctx;
-          c.save();
-          c.strokeStyle = 'rgba(248, 113, 113, 0.72)';
-          c.lineWidth = 1.4;
-          c.setLineDash([5, 4]);
-          c.beginPath();
-          c.moveTo(xPx, area.top);
-          c.lineTo(xPx, area.bottom);
-          c.stroke();
-          c.setLineDash([]);
-          c.fillStyle = '#f87171';
-          c.font = '600 10px "Roboto Mono", monospace';
-          c.textAlign = 'left';
-          c.fillText(`Floor ${fmtM(floorAmt)}`, Math.min(xPx + 5, area.right - 78), area.top + 12);
-          c.restore();
-        }
-      }]
+      }
     });
   }
 
