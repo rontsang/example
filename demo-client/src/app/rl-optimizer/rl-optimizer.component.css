@@ -997,7 +997,8 @@
 }
 
 .ov-kicker {
-  font-size: 9.5px;
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1240,6 +1241,18 @@
 .split-legend .dot.charity { background: #10b981; }
 .split-legend .dot.tax { background: #f59e0b; }
 
+.legacy-strategies-panel { margin-top: 12px; padding: 12px 14px; background: var(--nr-surface, #232834); border: 1px solid var(--nr-border, #3d4658); border-radius: var(--nr-radius, 10px); display: flex; flex-direction: column; gap: 10px; }
+.lsp-header { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #cbd5e1; }
+.lsp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.lsp-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12.5px; color: #f1f5f9; }
+.lsp-toggle input[type="checkbox"] { accent-color: #38bdf8; width: 15px; height: 15px; cursor: pointer; }
+.lsp-title { font-weight: 600; }
+.lsp-sub { font-size: 11px; color: #94a3b8; }
+.lsp-input-wrap { display: inline-flex; align-items: center; gap: 4px; background: var(--nr-card, #2c3240); border: 1px solid var(--nr-border, #3d4658); border-radius: var(--nr-input-radius, 6px); padding: 3px 8px; }
+.lsp-prefix, .lsp-suffix { font-size: 11px; color: #94a3b8; font-family: 'Roboto Mono', monospace; }
+.lsp-input { width: 88px; background: transparent; border: none; color: #f8fafc; font-size: 12px; font-family: 'Roboto Mono', monospace; text-align: right; outline: none; }
+.lsp-input-age { width: 46px; }
+.lsp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.16); font-size: 12px; color: #cbd5e1; }
 .routing-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1421,7 +1434,8 @@
   white-space: nowrap;
 }
 .bell-legend-pct {
-  font-size: 9.5px;
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
   color: #9aa5b8;
 }
 
@@ -1605,49 +1619,50 @@
 
 .overview-grid.compact-kpis {
   display: grid !important;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
   gap: 7px !important;
   width: 100%;
 }
 .overview-grid.compact-kpis .overview-card {
   min-width: 0 !important;
-  padding: 10px 10px !important;
+  padding: 10px 6px !important;
 }
 .overview-grid.compact-kpis .ov-kicker {
-  font-size: 9.5px;
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .overview-grid.compact-kpis .ov-title {
-  font-size: 19px;
+  font-size: 17px;
 }
 
 
-/* Desktop: fit right pane without scrolling */
+/* HARD RULE: Never use overflow:hidden with a rigid calc(100vh - Xpx) height on .output-tab-card — use height:auto + min-height + overflow:visible so content never clips when viewports or legends change height. */
 @media (min-width: 1025px) {
   .chart-box.output-tab-card {
     flex-direction: column !important;
-    height: calc(100vh - 248px) !important;
-    min-height: 440px !important;
+    height: auto !important;
+    min-height: max(460px, calc(100vh - 210px)) !important;
     max-height: none !important;
     margin-bottom: 18px !important;
     padding-bottom: 18px !important;
     box-sizing: border-box !important;
-    overflow: hidden !important;
+    overflow: visible !important;
   }
   .chart-box.hero-chart-box.output-tab-card .chart-readout-strip {
     flex: 0 0 auto !important;
   }
   .chart-box.hero-chart-box.output-tab-card .canvas-holder {
-    flex: 1 1 0 !important;
-    min-height: 220px !important;
+    flex: 1 1 300px !important;
+    min-height: 260px !important;
     height: auto !important;
     position: relative !important;
   }
   .chart-box.alloc-tab-card .alloc-canvas-holder {
-    flex: 1 1 0 !important;
-    min-height: 180px !important;
+    flex: 1 1 300px !important;
+    min-height: 260px !important;
     height: auto !important;
     position: relative !important;
   }
@@ -1682,6 +1697,9 @@
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease;
 }
+.burndown-btw-toggle { margin-left: auto; display: inline-flex; align-items: center; background: var(--nr-surface, #232834); border: 1px solid var(--nr-border, #3d4658); border-radius: var(--nr-input-radius, 7px); padding: 2px; gap: 2px; margin-bottom: 6px; }
+.bbt-btn { border: none; background: transparent; color: var(--nr-muted, #9aa5b8); font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: max(2px, calc(var(--nr-input-radius, 7px) - 2px)); cursor: pointer; white-space: nowrap; }
+.bbt-btn.active { background: var(--nr-accent, #88c0d0); color: #0b0a09; }
 .card-inline-tabs .output-tab-btn:hover {
   color: #eceff4;
   background: transparent !important;
@@ -1694,13 +1712,16 @@
 }
 @media (min-width: 1025px) {
   .chart-box.output-tab-card {
-    height: calc(100vh - 196px) !important;
+    height: auto !important;
+    min-height: max(460px, calc(100vh - 210px)) !important;
+    overflow: visible !important;
   }
   .results-section:has(.self-rule-bar) .chart-box.output-tab-card {
-    height: calc(100vh - 256px) !important;
-    min-height: 360px !important;
-    margin-bottom: 10px !important;
-    padding-bottom: 12px !important;
+    height: auto !important;
+    min-height: max(480px, calc(100vh - 256px)) !important;
+    overflow: visible !important;
+    margin-bottom: 14px !important;
+    padding-bottom: 18px !important;
   }
 }
 
@@ -1727,7 +1748,14 @@
 }
 
 
+/* HARD RULE: Never pin height/max-height on .alloc-summary-block — let it hug its equation row + Holdings bar + legend cleanly. */
 .alloc-summary-block {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  flex: 0 0 auto;
+  overflow: visible;
   margin-top: 12px;
   padding: 12px 14px;
   border-radius: 10px;
@@ -1738,7 +1766,7 @@
   gap: 10px;
   flex-shrink: 0;
 }
-.asb-header {
+.asb-header { position: relative; height: 22px; min-height: 22px; max-height: 22px; overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1789,7 +1817,8 @@
   min-width: 0;
 }
 .asb-kicker {
-  font-size: 9.5px;
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1933,7 +1962,7 @@
   padding: 0 6px;
 }
 
-.asb-equation-grid.asb-eq-7 { grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 0.85fr) minmax(0, 0.85fr) minmax(0, 0.9fr) auto minmax(0, 0.9fr) auto minmax(0, 1.08fr); gap: 5px; } .asb-equation-grid.asb-eq-6 {
+.asb-equation-grid.asb-eq-7 { height: 54px; min-height: 54px; max-height: 54px; grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.85fr) minmax(0, 0.85fr) minmax(0, 0.85fr) minmax(0, 0.9fr) auto minmax(0, 0.9fr) auto minmax(0, 1.08fr); gap: 5px; } .asb-equation-grid.asb-eq-6 {
   grid-template-columns: minmax(0, 1.05fr) auto minmax(0, 0.9fr) auto minmax(0, 0.9fr) auto minmax(0, 0.95fr) auto minmax(0, 0.95fr) auto minmax(0, 1.12fr);
   gap: 5px;
 }
@@ -2012,16 +2041,36 @@
   margin-top: 2px;
 }
 
-.holdings-bar-labeled .holdings-bar-seg:last-child {
-  flex: 1 0 auto !important;
+/* HARD RULE: Never use flex:1 on :last-child (distorts % widths), never clip .asb-holdings-legend (overflow:hidden / fixed max-height), and never place disappearing text inside narrow bar segments. */
+.holdings-bar-clean {
+  display: flex !important;
+  width: 100% !important;
+  height: 12px !important;
+  border-radius: 999px !important;
+  overflow: hidden !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
 }
-
+.holdings-bar-clean .holdings-bar-seg {
+  height: 100% !important;
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+}
 .asb-holdings-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 7px;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px 16px !important;
+  margin-top: 6px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  white-space: nowrap !important;
 }
 .asb-legend-item {
   display: inline-flex;
@@ -2074,10 +2123,7 @@
   border-radius: 5px;
   cursor: pointer;
 }
-.srb-mode-btn.active {
-  background: #0ea5e9;
-  color: #ffffff;
-}
+.srb-mode-btn.active { background: var(--nr-accent, #88c0d0); color: #0b0a09; }
 .srb-select {
   background: #171d29;
   border: 1px solid rgba(148, 163, 184, 0.28);
@@ -2164,25 +2210,248 @@
   color: #c4b5fd;
   vertical-align: middle;
 }
-.asb-reinvest-note {
+.asb-reinvest-inline { position: absolute; right: 0; top: 50%; transform: translateY(-50%); padding: 2px 8px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(52, 211, 153, 0.35); color: #34d399; font-size: 10.5px; font-weight: 700; font-family: var(--nr-font-num, 'Roboto Mono', monospace); white-space: nowrap; }
+
+.rl-rand-card { margin-top: 8px; padding: 8px 12px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #2b313e;
+  border: 1px solid #3d4658;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rrc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.rrc-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #88c0d0;
+}
+.rrc-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.8fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.rrc-head {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #8f9bb0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  padding-bottom: 7px;
+}
+.rrc-head span:not(:first-child),
+.rrc-num {
+  text-align: right;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+}
+.rrc-row {
+  font-size: 12.5px;
+  color: #e5e9f0;
+}
+.rrc-label {
+  color: #d8dee9;
+}
+.rrc-muted {
+  color: #9aa5b8;
+}
+.rrc-total {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(136, 192, 208, 0.25);
+  background: rgba(136, 192, 208, 0.09);
+  font-weight: 700;
+}
+
+.legacy-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.legacy-fixed-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.22);
-  font-size: 11px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 8px;
 }
-.asb-reinvest-pill {
-  color: #34d399;
+.lfr-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e5e9f0;
+}
+.lfr-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  background: #232936;
+  border: 1px solid #3d4658;
+  border-radius: 7px;
+  padding: 4px 10px;
+}
+.lfr-dollar {
+  color: #8f9bb0;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  margin-right: 4px;
+}
+.lfr-input {
+  width: 128px;
+  background: transparent;
+  border: none;
+  color: #eceff4;
+  font-family: 'Roboto Mono', ui-monospace, monospace;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: right;
+  outline: none;
+}
+.lfr-derived {
+  font-size: 12.5px;
+  color: #88c0d0;
+  font-weight: 600;
+}
+
+
+/* ============================================================================
+   PERMANENT ZERO-SCROLLBAR / ZERO-CLIP FLEX-FILL LAYOUT (DESKTOP)
+   Fixed elements (KPIs, tabs, equation/holdings strip) keep natural height
+   (flex: 0 0 auto). Chart canvases take remaining space (flex: 1 1 0; height: 0).
+   ============================================================================ */
+@media (min-width: 1025px) {
+  .rl-container,
+  .results-section {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  .overview-grid.compact-kpis,
+  .self-rule-bar {
+    flex: 0 0 auto !important;
+  }
+  .chart-box.output-tab-card {
+    flex-direction: column !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    margin-bottom: 0 !important;
+    padding-bottom: 10px !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+  .chart-box.output-tab-card .card-inline-tabs,
+  .chart-box.output-tab-card .chart-toolbar,
+  .chart-box.hero-chart-box.output-tab-card .chart-readout-strip,
+  .chart-box.alloc-tab-card .alloc-summary-block {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .chart-box.alloc-tab-card .alloc-summary-block {
+    margin-top: 8px !important;
+    padding: 9px 14px !important;
+  }
+  .chart-box.hero-chart-box.output-tab-card .canvas-holder,
+  .chart-box.alloc-tab-card .alloc-canvas-holder,
+  .chart-box.burndown-tab-card .canvas-holder {
+    flex: 1 1 0 !important;
+    min-height: 120px !important;
+    height: 0 !important;
+    position: relative !important;
+  }
+  .rl-rand-card {
+    flex: 0 0 auto !important;
+    margin-top: 8px !important;
+    margin-bottom: 0 !important;
+    padding: 8px 14px !important;
+    gap: 2px !important;
+  }
+}
+
+.frontier-metric-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 2px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  padding: 2px;
+}
+.chart-box.frontier-tab-card .frontier-canvas-holder {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: 100% !important;
+  width: 100% !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+.chart-box.frontier-tab-card .frontier-canvas-holder canvas {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.frontier-compare-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+  flex: 0 0 auto;
+}
+.fcs-card {
+  background: rgba(15, 23, 42, 0.52);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.fcs-role {
+  font-size: 10px;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.fcs-mix {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-family: 'Roboto Mono', monospace;
+  margin: 2px 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fcs-nums {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #94a3b8;
   font-family: 'Roboto Mono', monospace;
 }
-.asb-reinvest-reason {
-  color: #94a3b8;
-  font-size: 10.5px;
+.fcs-nums strong {
+  color: #f1f5f9;
 }

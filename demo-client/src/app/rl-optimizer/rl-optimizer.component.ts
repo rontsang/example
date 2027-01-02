@@ -134,7 +134,9 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetySliderActive: boolean = false;
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
-  outputTab: 'networth' | 'burndown' | 'allocation' = 'networth';
+  outputTab: 'networth' | 'burndown' | 'allocation' | 'frontier' = 'networth';
+  safetyFrontierChart: any = null;
+  frontierXMetric: 'p10' | 'cvar10' | 'dd' = 'p10';
   accountBurndownChart: any = null;
   showHeatmap: boolean = true;
   showLines: boolean = true;
@@ -501,7 +503,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const savedOutTab = localStorage.getItem('northrunway_output_tab_v1');
       try { const savedBtw = localStorage.getItem('northrunway_burndown_btw_v1'); if (savedBtw === '1' || savedBtw === '0') this.burndownBackToWork = savedBtw === '1'; } catch {}
       try { const rawLp = localStorage.getItem('northrunway_legacy_planning_v1'); if (rawLp) { const lp = JSON.parse(rawLp); if (typeof lp.enableAnnualGifting === 'boolean') this.enableAnnualGifting = lp.enableAnnualGifting; if (Number.isFinite(Number(lp.annualGiftAmount)) && Number(lp.annualGiftAmount) >= 0) this.annualGiftAmount = Math.round(Number(lp.annualGiftAmount)); if (typeof lp.enableEstateFreeze === 'boolean') this.enableEstateFreeze = lp.enableEstateFreeze; if (Number.isFinite(Number(lp.estateFreezeAge)) && Number(lp.estateFreezeAge) >= 18) this.estateFreezeAge = Math.round(Number(lp.estateFreezeAge)); } } catch {}
-      if (savedOutTab === 'networth' || savedOutTab === 'burndown' || savedOutTab === 'allocation') this.outputTab = savedOutTab;
+      if (savedOutTab === 'networth' || savedOutTab === 'burndown' || savedOutTab === 'allocation' || savedOutTab === 'frontier') this.outputTab = savedOutTab;
       const savedHeat = localStorage.getItem('northrunway_show_heatmap_v1');
       const savedLines = localStorage.getItem('northrunway_show_lines_v1');
       if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
@@ -741,6 +743,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.annualUseChart?.destroy();
     this.comparisonChart?.destroy();
     this.frontierChart?.destroy();
+    this.safetyFrontierChart?.destroy();
   }
 
   applyStrategyAllocation(strat: StrategyRecommendation | TargetGoalPlan | LegacyEstatePlan): void {
@@ -1803,6 +1806,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       if (section === 'details') {
         this.renderAnnualUseChart();
         this.renderComparisonChart();
+    if (this.outputTab === 'frontier') this.renderSafetyFrontierChart();
       }
     }, 0);
   }
@@ -2354,7 +2358,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
-  setOutputTab(tab: 'networth' | 'burndown' | 'allocation'): void {
+  setOutputTab(tab: 'networth' | 'burndown' | 'allocation' | 'frontier'): void {
     this.outputTab = tab;
     try { localStorage.setItem('northrunway_output_tab_v1', tab); } catch {}
     setTimeout(() => {
@@ -2370,6 +2374,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
             this.renderAccountBurndownChart();
           }
         });
+      } else if (tab === 'frontier') {
+        requestAnimationFrame(() => this.renderSafetyFrontierChart());
       } else {
         if (this.annualUseChart) this.annualUseChart.resize();
         else this.renderAnnualUseChart();
@@ -3873,6 +3879,189 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
           }
         }
       }
+    });
+  }
+
+  setFrontierXMetric(m: 'p10' | 'cvar10' | 'dd'): void {
+    this.frontierXMetric = m;
+    this.renderSafetyFrontierChart();
+  }
+
+  private _frontierSummaryKey = '';
+  private _frontierSummaryVal: { role: string; color: string; label: string; p50: string; p10: string; dd: string }[] = [];
+  get frontierSummaryCards(): { role: string; color: string; label: string; p50: string; p10: string; dd: string }[] {
+    const plans: TargetGoalPlan[] = (this.goalResult as any)?.allPlans || this.goalResult?.plans || [];
+    if (!plans.length) return [];
+    const key = `${plans.length}|${this.dollarMode}|${plans[0]?.p50BalanceAtN}|${this.goalResult?.bestPlan?.id}`;
+    if (key === this._frontierSummaryKey && this._frontierSummaryVal.length) return this._frontierSummaryVal;
+    const yrs = Math.max(1, (this.goalResult as any)?.targetYears || this.goalHorizonYears || 10);
+    const adj = (v: number) => Math.round(this.dollarMode === 'real' ? toRealDollars(v, yrs, 0.025) : v);
+    const byCons = [...plans].sort((a, b) => a.maxDrawdownP90Pct - b.maxDrawdownP90Pct)[0];
+    const byAgg = [...plans].sort((a, b) => b.p50BalanceAtN - a.p50BalanceAtN)[0];
+    const best = this.goalResult?.bestPlan || plans[0];
+    const mk = (role: string, color: string, p: TargetGoalPlan) => ({
+      role,
+      color,
+      label: `${p.tfsaEtf} / ${p.rrspEtf} / ${p.margEtf}`,
+      p50: this.fmtShort(adj(p.p50BalanceAtN)),
+      p10: this.fmtShort(adj(p.p10BalanceAtN)),
+      dd: `-${p.maxDrawdownP90Pct.toFixed(0)}%`
+    });
+    const out = [
+      mk('Most Conservative', '#34d399', byCons),
+      mk('Recommended', '#fbbf24', best),
+      mk('Max Growth', '#a78bfa', byAgg)
+    ];
+    this._frontierSummaryKey = key;
+    this._frontierSummaryVal = out;
+    return out;
+  }
+
+  renderSafetyFrontierChart(): void {
+    const canvas = document.getElementById('RlSafetyFrontierChart') as HTMLCanvasElement | null;
+    const plans: TargetGoalPlan[] = (this.goalResult as any)?.allPlans || this.goalResult?.plans || [];
+    if (!canvas || !plans.length) return;
+    if (this.safetyFrontierChart) { this.safetyFrontierChart.destroy(); this.safetyFrontierChart = null; }
+    const yrs = Math.max(1, (this.goalResult as any)?.targetYears || this.goalHorizonYears || 10);
+    const adj = (v: number) => Math.round(this.dollarMode === 'real' ? toRealDollars(v, yrs, 0.025) : v);
+    const metric = this.frontierXMetric;
+    const getX = (p: TargetGoalPlan) => metric === 'p10' ? adj(p.p10BalanceAtN) : metric === 'cvar10' ? adj(p.cvar10BalanceAtN) : -Number(p.maxDrawdownP90Pct.toFixed(1));
+    const getY = (p: TargetGoalPlan) => adj(p.p50BalanceAtN);
+    const riskColor = (dd: number) => dd <= 12 ? '#34d399' : dd <= 22 ? '#38bdf8' : dd <= 32 ? '#a78bfa' : '#f59e0b';
+
+    const allPts = plans.map(p => ({ x: getX(p), y: getY(p), plan: p, color: riskColor(p.maxDrawdownP90Pct) }));
+    // Compute upper Pareto frontier (non-dominated in both X and Y)
+    const sorted = [...allPts].sort((a, b) => a.x - b.x || b.y - a.y);
+    const pareto: typeof allPts = [];
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      if (!pareto.length || sorted[i].y > pareto[pareto.length - 1].y) {
+        pareto.push(sorted[i]);
+      }
+    }
+    pareto.reverse();
+    const bestId = this.goalResult?.bestPlan?.id;
+    const winnerPt = allPts.find(pt => pt.plan.id === bestId);
+    const floorAmt = this.protectPrincipalP10 ? (Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
+    const fmtM = (n: number) => Math.abs(n) >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : Math.abs(n) >= 1e3 ? '$' + Math.round(n / 1e3) + 'k' : '$' + Math.round(n);
+    const xLabel = metric === 'p10'
+      ? `Worst-10% Case (P10 at Year ${yrs}, ${this.dollarMode === 'real' ? "Today's $" : 'Future $'}) ? Further Right = Safer`
+      : metric === 'cvar10'
+        ? `Tail Average (CVaR-10% at Year ${yrs}, ${this.dollarMode === 'real' ? "Today's $" : 'Future $'}) ? Further Right = Safer`
+        : 'Worst-10% Max Drawdown (%) ? Further Right (closer to 0%) = More Conservative';
+
+    this.safetyFrontierChart = new Chart(canvas, {
+      type: 'scatter',
+      data: {
+        datasets: [
+          {
+            label: 'Pareto Frontier',
+            type: 'line' as any,
+            data: pareto.map(p => ({ x: p.x, y: p.y })),
+            borderColor: 'rgba(56, 189, 248, 0.72)',
+            borderWidth: 2,
+            borderDash: [5, 4],
+            pointRadius: 0,
+            fill: false,
+            tension: 0.2,
+            order: 3
+          },
+          {
+            label: 'Strategies (Conservative ? Aggressive)',
+            data: allPts.filter(p => p.plan.id !== bestId),
+            pointBackgroundColor: allPts.filter(p => p.plan.id !== bestId).map(p => p.color),
+            pointBorderColor: '#0f172a',
+            pointBorderWidth: 1.5,
+            pointRadius: 6.5,
+            pointHoverRadius: 8.5,
+            order: 2
+          },
+          ...(winnerPt ? [{
+            label: 'Recommended Winner',
+            data: [winnerPt],
+            pointStyle: 'star',
+            pointBackgroundColor: '#fbbf24',
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 1.5,
+            pointRadius: 11,
+            pointHoverRadius: 13,
+            order: 1
+          }] : [])
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 320, easing: 'easeOutQuart' },
+        plugins: {
+          colors: { enabled: false },
+          legend: {
+            position: 'top',
+            labels: { color: '#d8dee9', boxWidth: 11, padding: 10, font: { size: 11 } }
+          },
+          tooltip: {
+            callbacks: {
+              title: (items: any[]) => {
+                const pl: TargetGoalPlan | undefined = items?.[0]?.raw?.plan;
+                return pl ? `${(pl as any).name || (pl as any).allocationRecipe || 'Strategy'} (${pl.tfsaEtf} / ${pl.rrspEtf} / ${pl.margEtf})` : '';
+              },
+              label: (ctx: any) => {
+                const pl: TargetGoalPlan | undefined = ctx?.raw?.plan;
+                if (!pl) return '';
+                return [
+                  `Median (P50): ${fmtM(adj(pl.p50BalanceAtN))}`,
+                  `Worst 10% (P10): ${fmtM(adj(pl.p10BalanceAtN))}`,
+                  `Tail Avg (CVaR-10): ${fmtM(adj(pl.cvar10BalanceAtN))}`,
+                  `Max Drawdown (P90): -${pl.maxDrawdownP90Pct.toFixed(1)}%`,
+                  `Safety Floor: ${pl.passesPrincipalCheck ? 'PASS' : 'BREACH'}`
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            title: { display: true, text: xLabel, color: '#a3a09a', font: { size: 11 } },
+            ticks: {
+              color: '#a3a09a',
+              callback: (v: any) => metric === 'dd' ? `${Number(v).toFixed(0)}%` : fmtM(Number(v))
+            },
+            grid: { color: 'rgba(255,255,255,0.06)' },
+            border: { color: 'rgba(255,255,255,0.06)' }
+          },
+          y: {
+            title: { display: true, text: `Median Balance (P50 at Year ${yrs})`, color: '#a3a09a', font: { size: 11 } },
+            ticks: { color: '#a3a09a', callback: (v: any) => fmtM(Number(v)) },
+            grid: { color: 'rgba(255,255,255,0.06)' },
+            border: { color: 'rgba(255,255,255,0.06)' }
+          }
+        }
+      },
+      plugins: [{
+        id: 'frontierFloorLine',
+        afterDatasetsDraw: (chart: any) => {
+          if (metric === 'dd' || floorAmt <= 0) return;
+          const xScale = chart.scales?.x;
+          const area = chart.chartArea;
+          if (!xScale || !area) return;
+          const xPx = xScale.getPixelForValue(floorAmt);
+          if (xPx < area.left || xPx > area.right) return;
+          const c = chart.ctx;
+          c.save();
+          c.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+          c.lineWidth = 1.4;
+          c.setLineDash([5, 4]);
+          c.beginPath();
+          c.moveTo(xPx, area.top);
+          c.lineTo(xPx, area.bottom);
+          c.stroke();
+          c.setLineDash([]);
+          c.fillStyle = '#f87171';
+          c.font = '600 10px "Roboto Mono", monospace';
+          c.textAlign = 'left';
+          c.fillText(`Floor ${fmtM(floorAmt)}`, Math.min(xPx + 5, area.right - 78), area.top + 12);
+          c.restore();
+        }
+      }]
     });
   }
 

@@ -61,25 +61,32 @@
           <div class="ov-title">{{ fmtShort(liveLegacyVal !== null ? liveLegacyVal : fmtDollars(legacyResult.bestPlan.p50CombinedLegacy, legacyResult.horizonYears)) }}</div>
         </div>
 
-        <div class="overview-card" title="Extra median end-of-life balance of winning strategy vs unoptimized baseline at the exact same safety level & inputs">
+        <div class="overview-card" title="Median annual spending target across your retirement horizon">
           <div class="ov-top">
-            <span class="ov-kicker">EXTRA GAINS</span>
+            <span class="ov-kicker">MEDIAN SPENT / YR</span>
+          </div>
+          <div class="ov-title">{{ medianSpentPerYear !== null ? fmtShort(medianSpentPerYear) : '—' }}</div>
+        </div>
+
+        <div class="overview-card clickable" (click)="setActiveSection('details')" title="Click for RL vs Random lifetime &amp; death tax breakdown. Extra median end-of-life balance vs unoptimized baseline.">
+          <div class="ov-top">
+            <span class="ov-kicker">EXTRA GAINS</span><span class="ov-mini-link">&rarr;</span>
           </div>
           <div class="ov-title" [style.color]="(extraGainsVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ fmtSignedShort(extraGainsVsStatic) }}</div>
         </div>
 
-        <div class="overview-card" [title]="taxesSavedRandomTooltip">
+        <div class="overview-card clickable" (click)="setActiveSection('details')" [title]="taxesSavedRandomTooltip">
           <div class="ov-top">
-            <span class="ov-kicker">TAXES SAVED (RANDOM)</span>
+            <span class="ov-kicker">TAXES SAVED (RANDOM)</span><span class="ov-mini-link">&rarr;</span>
           </div>
           <div class="ov-title" [style.color]="(taxesSavedVsRandom ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ taxesSavedFormatted }}</div>
         </div>
 
-        <div class="overview-card" [title]="'Effective lifetime tax-rate reduction of selected strategy vs Static RRSP-First (mean-to-mean; raw $: ' + fmtSignedShort(taxesSavedVsStatic) + ')'">
+        <div class="overview-card" [title]="'Estimated lifetime taxes saved vs naive Static RRSP-First strategy (eff. tax-rate delta: ' + fmtTaxEffPct(taxEfficiencyVsStaticPct) + ')'">
           <div class="ov-top">
-            <span class="ov-kicker">TAX EFF. (STATIC)</span>
+            <span class="ov-kicker">TAXES SAVED (NAIVE)</span>
           </div>
-          <div class="ov-title" [style.color]="(taxEfficiencyVsStaticPct ?? 0) >= -0.005 ? '#34d399' : '#f87171'">{{ fmtTaxEffPct(taxEfficiencyVsStaticPct) }}</div>
+          <div class="ov-title" [style.color]="(taxesSavedVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">{{ fmtSignedShort(taxesSavedVsStatic) }}</div>
         </div>
       </div>
       <!-- Hero Burndown Density Chart -->
@@ -88,6 +95,7 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
         </div>
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
@@ -179,9 +187,39 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
         </div>
         <div class="canvas-holder burndown-canvas-holder">
           <canvas id="RlAccountBurndownChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Safety & Risk-Return Frontier Tab -->
+      <div class="chart-box output-tab-card frontier-tab-card" [style.display]="outputTab === 'frontier' ? 'flex' : 'none'">
+        <div class="card-inline-tabs" role="tablist" aria-label="Output view">
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
+          <div class="frontier-metric-toggle" role="group" aria-label="Worst-case axis metric">
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'p10'" (click)="setFrontierXMetric('p10')">Worst 10%</button>
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'cvar10'" (click)="setFrontierXMetric('cvar10')">Tail Avg</button>
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'dd'" (click)="setFrontierXMetric('dd')">Max DD %</button>
+          </div>
+        </div>
+        <div class="canvas-holder frontier-canvas-holder">
+          <canvas id="RlSafetyFrontierChart"></canvas>
+        </div>
+        <div class="frontier-compare-strip" *ngIf="frontierSummaryCards.length">
+          <div class="fcs-card" *ngFor="let c of frontierSummaryCards">
+            <div class="fcs-role" [style.color]="c.color">{{ c.role }}</div>
+            <div class="fcs-mix">{{ c.label }}</div>
+            <div class="fcs-nums">
+              <span>Med <strong>{{ c.p50 }}</strong></span>
+              <span>P10 <strong>{{ c.p10 }}</strong></span>
+              <span>DD <strong>{{ c.dd }}</strong></span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -191,13 +229,14 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
         </div>
         <div class="canvas-holder alloc-canvas-holder">
           <canvas id="RlAnnualUseChart"></canvas>
         </div>
         <div class="alloc-summary-block" *ngIf="hoveredAnnualReadout">
           <div class="asb-header">
-            <span class="asb-age-year">AGE {{ hoveredAnnualReadout.age }} &nbsp; {{ hoveredAnnualCalendar }}</span>
+            <span class="asb-age-year">AGE {{ hoveredAnnualReadout.age }} &nbsp; {{ hoveredAnnualCalendar }}</span><span class="asb-reinvest-inline" *ngIf="hoveredAnnualReadout.reinvested" [title]="hoveredAnnualReadout.isRrifForced ? 'Forced CRA RRIF min + dividends / income exceeded spend cap' : 'Forced dividends / income exceeded spend cap'">+{{ hoveredAnnualReadout.reinvested }} reinvested &rarr; TFSA / Non-Reg</span>
           </div>
           <div class="asb-cards-grid asb-equation-grid asb-eq-7">
             <div class="asb-card">
@@ -211,7 +250,7 @@
             </div>
             
             <div class="asb-card">
-              <span class="asb-kicker" title="Annual withdrawal from RRSP/RRIF">RRSP <span class="asb-rrif-tag" *ngIf="hoveredAnnualReadout.isRrifForced" title="Mandatory CRA RRIF minimum withdrawal (age 71+)">RRIF</span></span>
+              <span class="asb-kicker" [title]="hoveredAnnualReadout.age >= 71 || hoveredAnnualReadout.isRrifForced ? 'Mandatory CRA RRIF minimum withdrawal (age 71+)' : 'Annual withdrawal from RRSP'">{{ hoveredAnnualReadout.age >= 71 || hoveredAnnualReadout.isRrifForced ? 'RRIF' : 'RRSP' }}</span>
               <strong class="asb-val" style="color:#a78bfa;">{{ hoveredAnnualReadout.rrsp }}</strong>
             </div>
             
@@ -244,16 +283,11 @@
               <strong class="asb-val" style="color:#eceff4;">{{ hoveredAnnualReadout.afterTax }}</strong>
             </div>
           </div>
-          <div class="asb-reinvest-note" *ngIf="hoveredAnnualReadout.reinvested">
-            <span class="asb-reinvest-pill">+{{ hoveredAnnualReadout.reinvested }} reinvested &rarr; Non-Reg</span>
-            <span class="asb-reinvest-reason">{{ hoveredAnnualReadout.isRrifForced ? 'Forced CRA RRIF min + dividends / income exceeded spend cap' : 'Forced dividends / income exceeded spend cap' }}</span>
-          </div>
+          <!-- HARD RULE: NEVER put conditional inline text inside narrow bar segments (*ngIf="seg.pct >= N"), NEVER stretch :last-child with flex:1, and NEVER clip .asb-holdings-legend with overflow:hidden/fixed max-height. Keep the bar a clean slim pill (no text) with ALL labels visible in the aligned legend row directly below. -->
           <div class="asb-holdings" *ngIf="hoveredYearReadout?.holdingsBar?.length">
             <span class="asb-holdings-label">Holdings</span>
-            <div class="holdings-bar-track holdings-bar-labeled">
-              <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '%' + (seg.ticker ? ' (' + seg.ticker + ')' : '')">
-                <span class="hbs-txt" *ngIf="seg.pct >= 16">{{ seg.label }} {{ seg.pct }}%</span>
-              </div>
+            <div class="holdings-bar-track holdings-bar-clean">
+              <div class="holdings-bar-seg" *ngFor="let seg of hoveredYearReadout!.holdingsBar" [style.width.%]="seg.pct" [style.background]="seg.color" [title]="seg.label + ' ' + seg.pct + '%' + (seg.ticker ? ' (' + seg.ticker + ')' : '')"></div>
             </div>
             <div class="asb-holdings-legend">
               <span class="asb-legend-item" *ngFor="let seg of hoveredYearReadout!.holdingsBar">
@@ -266,6 +300,7 @@
           </div>
         </div>
       </div>
+
     </ng-container>
 
     <!-- ========================================== -->
@@ -396,26 +431,56 @@
 
         <!-- Clean Slider + Preset Pills -->
         <div class="slider-panel">
-          <div class="slider-header">
-            <span class="text-blue" style="font-weight:700;">Leave to People: {{ 100 - charityRatioPct }}%</span>
-            <div class="pill-group">
-              <button class="mini-tab" [class.active]="charityRatioPct === 0" (click)="setCharityRatio(0)">100% People</button>
-              <button class="mini-tab" [class.active]="charityRatioPct === 30" (click)="setCharityRatio(30)">70 / 30</button>
-              <button class="mini-tab" [class.active]="charityRatioPct === 50" (click)="setCharityRatio(50)">50 / 50</button>
-              <button class="mini-tab" [class.active]="charityRatioPct === 100" (click)="setCharityRatio(100)">100% Charity</button>
-            </div>
-            <span class="text-green" style="font-weight:700;">Donations: {{ charityRatioPct }}%</span>
+          <div class="legacy-mode-row">
+            <button type="button" class="mini-tab" [class.active]="legacyGiveMode === 'pct'" (click)="setLegacyGiveMode('pct')">% Split</button>
+            <button type="button" class="mini-tab" [class.active]="legacyGiveMode === 'heirs_fixed'" (click)="setLegacyGiveMode('heirs_fixed')">$ to Heirs &rarr; Rest Charity</button>
+            <button type="button" class="mini-tab" [class.active]="legacyGiveMode === 'charity_fixed'" (click)="setLegacyGiveMode('charity_fixed')">$ to Charity &rarr; Rest Heirs</button>
           </div>
 
-          <input
-            type="range"
-            min="0"
-            max="100"
-            step="5"
-            [(ngModel)]="charityRatioPct"
-            (change)="runLegacyOptimizer()"
-            class="legacy-slider"
-          />
+          <ng-container *ngIf="legacyGiveMode === 'pct'">
+            <div class="slider-header">
+              <span class="text-blue" style="font-weight:700;">Leave to People: {{ 100 - charityRatioPct }}%</span>
+              <div class="pill-group">
+                <button class="mini-tab" [class.active]="charityRatioPct === 0" (click)="setCharityRatio(0)">100% People</button>
+                <button class="mini-tab" [class.active]="charityRatioPct === 30" (click)="setCharityRatio(30)">70 / 30</button>
+                <button class="mini-tab" [class.active]="charityRatioPct === 50" (click)="setCharityRatio(50)">50 / 50</button>
+                <button class="mini-tab" [class.active]="charityRatioPct === 100" (click)="setCharityRatio(100)">100% Charity</button>
+              </div>
+              <span class="text-green" style="font-weight:700;">Donations: {{ charityRatioPct }}%</span>
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              [(ngModel)]="charityRatioPct"
+              (change)="runLegacyOptimizer()"
+              class="legacy-slider"
+            />
+          </ng-container>
+
+          <div class="legacy-fixed-row" *ngIf="legacyGiveMode !== 'pct'">
+            <label class="lfr-label">
+              {{ legacyGiveMode === 'heirs_fixed' ? 'Target to Heirs' : 'Target to Charity' }}
+              <span class="lfr-input-wrap">
+                <span class="lfr-dollar">$</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="50000"
+                  [(ngModel)]="legacyFixedAmount"
+                  (change)="onLegacyFixedAmountChange()"
+                  class="lfr-input"
+                />
+              </span>
+            </label>
+            <span class="lfr-derived">
+              {{ legacyGiveMode === 'heirs_fixed'
+                ? 'Rest (' + charityRatioPct + '%) goes to Charity'
+                : 'Rest (' + (100 - charityRatioPct) + '%) goes to Heirs' }}
+            </span>
+          </div>
 
           <!-- Visual Stacked Split Bar -->
           <div class="split-bar-wrap">
@@ -434,6 +499,38 @@
         </div>
 
         <!-- Simple Routing Steps -->
+        <div class="legacy-strategies-panel">
+          <div class="lsp-header">Estate &amp; Gifting Strategies</div>
+          <div class="lsp-row">
+            <label class="lsp-toggle">
+              <input type="checkbox" [(ngModel)]="enableAnnualGifting" (change)="onLegacyPlanningChange()">
+              <span class="lsp-title">Annual Cash Gifting</span>
+              <span class="lsp-sub">0% gift tax • shifts future growth out of estate</span>
+            </label>
+            <div class="lsp-input-wrap" *ngIf="enableAnnualGifting">
+              <span class="lsp-prefix">$</span>
+              <input type="number" min="0" step="5000" [(ngModel)]="annualGiftAmount" (change)="onLegacyPlanningChange()" class="lsp-input" aria-label="Annual cash gift amount">
+              <span class="lsp-suffix">/yr</span>
+            </div>
+          </div>
+          <div class="lsp-row">
+            <label class="lsp-toggle">
+              <input type="checkbox" [(ngModel)]="enableEstateFreeze" (change)="onLegacyPlanningChange()">
+              <span class="lsp-title">Estate Freeze / HoldCo (s. 85)</span>
+              <span class="lsp-sub">Locks gains at freeze age • est. $8k setup + $5k/yr admin</span>
+            </label>
+            <div class="lsp-input-wrap" *ngIf="enableEstateFreeze">
+              <span class="lsp-prefix">Age</span>
+              <input type="number" [min]="currentAge" [max]="lifeExpectancy" step="1" [(ngModel)]="estateFreezeAge" (change)="onLegacyPlanningChange()" class="lsp-input lsp-input-age" aria-label="Estate freeze age"><button type="button" class="mini-tab" style="margin-left:6px; padding:2px 7px; font-size:10.5px;" (click)="applyOptimalFreezeAge()" [class.active]="estateFreezeAge === legacyPlanningImpact.optimalFreezeAge" title="Applies the freeze age maximizing tax avoided minus HoldCo admin, 21-yr trust rollout fees, and safety cushion">Opt: Age {{ legacyPlanningImpact.optimalFreezeAge }}</button>
+            </div>
+          </div>
+          <div class="lsp-summary" *ngIf="enableAnnualGifting || enableEstateFreeze">
+            <span>Est. Tax Avoided: <strong style="color:#34d399;">+${{ (legacyPlanningImpact.giftTaxSaved + legacyPlanningImpact.freezeTaxSaved) | number:'1.0-0' }}</strong></span>
+            <span *ngIf="enableEstateFreeze">HoldCo/Trust Fees: <strong style="color:#f87171;">−${{ (legacyPlanningImpact.holdcoFees + legacyPlanningImpact.trustRolloutFees) | number:'1.0-0' }}</strong></span>
+            <span>Net Benefit: <strong [style.color]="legacyPlanningImpact.netBenefit >= 0 ? '#34d399' : '#f87171'">{{ legacyPlanningImpact.netBenefit >= 0 ? '+' : '−' }}${{ (legacyPlanningImpact.netBenefit < 0 ? -legacyPlanningImpact.netBenefit : legacyPlanningImpact.netBenefit) | number:'1.0-0' }}</strong></span>
+            <span style="margin-left:auto;">Adjusted People Net: <strong>${{ legacyPlanningImpact.adjustedHeirsTotal | number:'1.0-0' }}</strong></span>
+          </div>
+        </div>
         <div class="routing-chips">
           <span class="routing-label">Best Death Routing:</span>
           <span class="inline-chip green" *ngIf="legacyResult.bestPlan.avgRouting.nonRegInKindToCharity > 100">
@@ -506,6 +603,25 @@
       <div style="margin-bottom: 10px;">
         <button type="button" class="mini-tab" style="padding: 6px 12px; font-size: 12px;" (click)="setActiveSection('summary')">&larr; Back to Overview</button>
       </div>
+      <!-- RL vs Random Lifetime & Death Tax Scoreboard -->
+      <div class="rl-rand-card" *ngIf="rlVsRandomComparison as rows">
+        <div class="rrc-header">
+          <span class="rrc-title">Optimized (RL) vs. Random &mdash; Lifetime &amp; Death Tax ({{ dollarMode === 'real' ? "Today's $" : 'Future $' }})</span>
+        </div>
+        <div class="rrc-grid rrc-head">
+          <span>Metric</span>
+          <span>Optimized (RL)</span>
+          <span>Random Baseline</span>
+          <span>Difference (RL &minus; Rand)</span>
+        </div>
+        <div class="rrc-grid rrc-row" *ngFor="let row of rows" [class.rrc-total]="row.emphasize">
+          <span class="rrc-label">{{ row.label }}</span>
+          <span class="rrc-num">{{ row.rl }}</span>
+          <span class="rrc-num rrc-muted">{{ row.rand }}</span>
+          <span class="rrc-num" [style.color]="row.positive ? '#34d399' : '#f87171'">{{ row.delta }}</span>
+        </div>
+      </div>
+
       <!-- KPI Comparison Cards -->
       <div class="kpi-grid">
         <div class="kpi-card highlight">
