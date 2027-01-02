@@ -6,7 +6,8 @@ import { Chart, registerables } from 'chart.js';
 import { SharedDataService } from '../services/SharedDataService';
 import { SharedService, GoalLineItem, DEFAULT_GOAL_LINES } from '../services/SharedService';
 import { predictJointRlAction } from '../services/pretrained-joint-rl-weights';
-import { RunHistoryService, SavedOptimizationRun } from '../services/run-history.service';
+import { RunHistoryService, SavedOptimizationRun, SimulationInputLog, SimulationOutputLog } from '../services/run-history.service';
+import { ScenarioService } from '../services/scenario.service';
 import {
   RlOptimizerService,
   RlEvaluationResult,
@@ -134,7 +135,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   safetySliderActive: boolean = false;
   safetyProfile: SafetySliderProfile = mapSafetySliderToProfile(50);
   fluidSyncState: 'exact' | 'preview' | 'refining' = 'exact';
-  outputTab: 'networth' | 'burndown' | 'allocation' | 'frontier' = 'networth';
+  outputTab: 'networth' | 'burndown' | 'allocation' | 'frontier' | 'log' = 'networth';
+  pinnedBaselineId: string | null = null;
+  expandedLogId: string | null = null;
+  logTagDraft: string = '';
+  logFilterText: string = '';
+  private lastRunDurationMs: number = 0;
   safetyFrontierChart: any = null;
   frontierXMetric: 'curves' | 'dd' | 'p10' = 'curves';
   accountBurndownChart: any = null;
@@ -488,10 +494,12 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     private sharedDataService: SharedDataService,
     private sharedService: SharedService,
     private rlOptimizerService: RlOptimizerService,
-    private runHistoryService: RunHistoryService
+    private runHistoryService: RunHistoryService,
+    private scenarioService: ScenarioService
   ) {
     this.savedRuns = this.runHistoryService.getRuns();
     this.bestSavedRun = this.runHistoryService.getBestRun(this.savedRuns);
+    this.pinnedBaselineId = this.runHistoryService.getPinnedBaselineId();
   }
 
   private loadSavedRlSettings(): void {
@@ -503,7 +511,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       const savedOutTab = localStorage.getItem('northrunway_output_tab_v1');
       try { const savedBtw = localStorage.getItem('northrunway_burndown_btw_v1'); if (savedBtw === '1' || savedBtw === '0') this.burndownBackToWork = savedBtw === '1'; } catch {}
       try { const rawLp = localStorage.getItem('northrunway_legacy_planning_v1'); if (rawLp) { const lp = JSON.parse(rawLp); if (typeof lp.enableAnnualGifting === 'boolean') this.enableAnnualGifting = lp.enableAnnualGifting; if (Number.isFinite(Number(lp.annualGiftAmount)) && Number(lp.annualGiftAmount) >= 0) this.annualGiftAmount = Math.round(Number(lp.annualGiftAmount)); if (typeof lp.enableEstateFreeze === 'boolean') this.enableEstateFreeze = lp.enableEstateFreeze; if (Number.isFinite(Number(lp.estateFreezeAge)) && Number(lp.estateFreezeAge) >= 18) this.estateFreezeAge = Math.round(Number(lp.estateFreezeAge)); } } catch {}
-      if (savedOutTab === 'networth' || savedOutTab === 'burndown' || savedOutTab === 'allocation' || savedOutTab === 'frontier') this.outputTab = savedOutTab;
+      if (savedOutTab === 'networth' || savedOutTab === 'burndown' || savedOutTab === 'allocation' || savedOutTab === 'frontier' || savedOutTab === 'log') this.outputTab = savedOutTab;
       const savedHeat = localStorage.getItem('northrunway_show_heatmap_v1');
       const savedLines = localStorage.getItem('northrunway_show_lines_v1');
       if (savedHeat === '0' || savedHeat === '1') this.showHeatmap = savedHeat === '1';
@@ -1688,38 +1696,274 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     });
   }
 
-  private recordCurrentRun(): void {
-    if (!this.inputData || !this.result || !this.goalResult) return;
-    const bp = this.goalResult.bestPlan;
-    const principal =
-      (Number(this.inputData.tfsaAmount) || 0) +
-      (Number(this.inputData.rrspAmount) || 0) +
-      (Number(this.inputData.margAmountPrincipal) || 0);
+  private recordCurrentRun(
+    source: 'fresh' | 'refined' | 'self_rule' | 'snapshot' = 'fresh',
+    durationMs: number = this.lastRunDurationMs,
+    forceLog: boolean = false,
+    customTag: string = ''
+  ): void {
+    if (!this.inputData || !this.result) return;
+    const bp = this.goalResult?.bestPlan;
+    const tfsaBal = Number(this.inputData.tfsaAmount) || 0;
+    const rrspBal = Number(this.inputData.rrspAmount) || 0;
+    const margBal = Number(this.inputData.margAmountPrincipal) || 0;
+    const principal = tfsaBal + rrspBal + margBal;
+    const cfg = this.getCurrentConfig();
+    const scenarioName = this.scenarioService.getActiveScenario()?.name || 'Default';
+    const strategyName =
+      source === 'self_rule' || this.selfRuleActive
+        ? `Self (${this.selfRuleMode === 'waterfall' ? this.selfRuleOrderKey.toUpperCase() : `${this.selfRuleTfsaPct}/${this.selfRuleRrspPct}/${this.selfRuleMargPct}%`})`
+        : this.outputStrategyLabel;
+
+    // Extract active quantiles for P50/P10/Max DD
+    const cloud = this.result.densityCloud;
+    const aq =
+      source === 'self_rule' && this.selfRuleResult?.quantiles
+        ? this.selfRuleResult.quantiles
+        : cloud?.rlQuantiles || cloud?.mpcQuantiles || cloud?.detQuantiles;
+    const p50Arr = aq?.p50 || [];
+    const p10Arr = (aq as any)?.p10 || (aq as any)?.q10 || p50Arr;
+    const p025Arr = (aq as any)?.p025 || (aq as any)?.q025 || p10Arr;
+    const lifeHorizon = Math.max(1, Math.round((Number(this.lifeExpectancy) || 85) - (Number(this.currentAge) || 35)));
+    const endIdx = Math.min(lifeHorizon, Math.max(0, p50Arr.length - 1));
+    const p50End = p50Arr.length ? this.fmtDollars(p50Arr[endIdx] || 0, endIdx) : (bp?.p50BalanceAtN ?? 0);
+    const p10End = p10Arr.length ? this.fmtDollars(p10Arr[endIdx] || 0, endIdx) : (bp?.p10BalanceAtN ?? 0);
+
+    let minTailVal = principal;
+    for (let i = 0; i <= endIdx && i < p025Arr.length; i++) {
+      const v = this.fmtDollars(p025Arr[i] || 0, i);
+      if (v < minTailVal) minTailVal = v;
+    }
+    const maxDdPct = principal > 0 ? Math.max(0, ((principal - minTailVal) / principal) * 100) : 0;
+
+    const goingBrokePct =
+      source === 'self_rule' && this.selfRuleResult
+        ? (1 - this.selfRuleResult.stats.successRate) * 100
+        : this.liveBrokePct !== null
+        ? this.liveBrokePct
+        : (1 - this.result.rlStats.successRate) * 100;
+
+    const legacyP50 =
+      source === 'self_rule' && this.selfRuleResult
+        ? this.selfRuleResult.stats.p50End
+        : this.liveLegacyVal !== null
+        ? this.liveLegacyVal
+        : this.legacyResult
+        ? this.fmtDollars(this.legacyResult.bestPlan.p50CombinedLegacy, this.legacyResult.horizonYears)
+        : p50End;
+
+    const rawEvents: any[] = Array.isArray(this.inputData.lifeEvents)
+      ? this.inputData.lifeEvents.filter((e: any) => e && e.enabled !== false)
+      : [];
+    const spendMode = localStorage.getItem('northrunway_spend_mode_v1') || 'dollar';
+    const spendPct = Number(localStorage.getItem('northrunway_spend_pct_v1')) || undefined;
+    const spendLimitsOn = localStorage.getItem('northrunway_spend_limits_enabled_v1') === '1';
+    const spendMin = spendLimitsOn ? (Number(localStorage.getItem('northrunway_spend_min_v1')) || undefined) : undefined;
+    const spendMax = spendLimitsOn ? (Number(localStorage.getItem('northrunway_spend_max_v1')) || undefined) : undefined;
+    const spendDynamic = localStorage.getItem('northrunway_spend_dynamic_pct_v1') === '1';
+
+    const inputs: SimulationInputLog = {
+      scenarioName,
+      strategy: strategyName,
+      ageRange: `${this.currentAge}->${this.lifeExpectancy}`,
+      balances: { total: Math.round(principal), tfsa: Math.round(tfsaBal), rrsp: Math.round(rrspBal), nonReg: Math.round(margBal) },
+      income: Math.round(Number(this.inputData.income) || 0),
+      spending: {
+        annual: Math.round(Number(this.inputData.amountPerYear) || 0),
+        mode: spendMode,
+        pct: spendMode === 'pct' ? spendPct : undefined,
+        min: spendMin,
+        max: spendMax,
+        dynamic: spendDynamic,
+        rule: this.spendingRuleOverride
+      },
+      safetyFloor: {
+        enabled: !!this.protectPrincipalP10,
+        amount: Math.round(Number(String(this.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0),
+        worstPct: Number(this.safetyFloorWorstPct) || 10,
+        sliderVal: Number(this.safetySliderVal) || 50
+      },
+      features: {
+        floorLock: !!this.inputData.floorLockGuardrail,
+        spendingSmile: !!this.inputData.enableSpendingSmile,
+        spendDividendsFirst: this.inputData.enableDividendStability !== false,
+        factorBuybacks: this.inputData.enableBuybackYield !== false,
+        tailRiskShield: !!this.inputData.enableTailRiskShield,
+        backToWork: !!this.inputData.enableBackToWork,
+        inflationAdjusted: this.dollarMode === 'real',
+        rrspMeltdownMode: String((cfg as any).rrspMeltdownMode || 'none')
+      },
+      eventsCount: rawEvents.length,
+      eventNames: rawEvents.map((e: any) => e.name || 'Event').slice(0, 8),
+      evalRuns: Number(cfg.evalRuns) || 60
+    };
+
+    const cashWedgeYrs = Number(this.unifiedResult?.winner?.genome?.cashWedgeYears ?? (this.inputData.enableTailRiskShield ? 1 : 0));
+    const outputs: SimulationOutputLog = {
+      goingBrokePct: Math.round(goingBrokePct * 10) / 10,
+      legacyP50: Math.round(legacyP50),
+      p10End: Math.round(p10End),
+      p50End: Math.round(p50End),
+      maxDdPct: Math.round(maxDdPct * 10) / 10,
+      maxDdVal: Math.round(minTailVal),
+      extraGainsVsStatic: Math.round(this.extraGainsVsStatic ?? 0),
+      taxesSavedVsRandom: Math.round(this.taxesSavedVsRandom ?? 0),
+      taxesSavedVsStatic: Math.round(this.taxesSavedVsStatic ?? 0),
+      taxEffDeltaPct: Math.round((this.taxEfficiencyVsStaticPct ?? 0) * 100) / 100,
+      avgLifespanYrs: Math.round((this.result.rlStats.avgLifespan || 0) * 10) / 10,
+      tfsaEtf: bp?.tfsaEtf || this.tfsaEtf,
+      rrspEtf: bp?.rrspEtf || this.rrspEtf,
+      margEtf: bp?.margEtf || this.margEtf,
+      cashWedgeYrs,
+      durationMs: Math.max(0, Math.round(durationMs || 0)),
+      source
+    };
+
+    const signature = JSON.stringify({
+      s: scenarioName,
+      st: strategyName,
+      bal: inputs.balances,
+      sp: inputs.spending,
+      sf: inputs.safetyFloor,
+      f: inputs.features,
+      ev: inputs.eventsCount,
+      mix: `${outputs.tfsaEtf}/${outputs.rrspEtf}/${outputs.margEtf}/${outputs.cashWedgeYrs}`,
+      leg: Math.round(outputs.legacyP50 / 10000),
+      brk: outputs.goingBrokePct,
+      dd: outputs.maxDdPct,
+      tax: Math.round(outputs.taxesSavedVsStatic / 5000)
+    });
+
     this.savedRuns = this.runHistoryService.saveRun({
-      ageRange: `${this.currentAge}→${this.lifeExpectancy}`,
-      annualSpend: Number(this.inputData.amountPerYear) || 0,
-      otherIncome: Number(this.inputData.income) || 0,
+      scenarioName,
+      strategy: strategyName,
+      tag: customTag.trim() || undefined,
+      signature,
+      ageRange: inputs.ageRange,
+      annualSpend: inputs.spending.annual,
+      otherIncome: inputs.income,
       startingPrincipal: principal,
-      targetAmount: this.goalResult.targetAmount,
+      targetAmount: this.goalResult?.targetAmount ?? 0,
       targetEndYear: Number(this.targetEndYear),
-      tfsaEtf: bp.tfsaEtf || this.tfsaEtf,
-      rrspEtf: bp.rrspEtf || this.rrspEtf,
-      margEtf: bp.margEtf || this.margEtf,
-      goalHitPct: bp.hitProbabilityPct,
-      p10Balance: bp.p10BalanceAtN,
-      p50Balance: bp.p50BalanceAtN,
-      passesPrincipalCheck: bp.passesPrincipalCheck,
-      avgLifespanYrs: this.result.rlStats.avgLifespan,
-      successRatePct: this.result.rlStats.successRate * 100,
+      tfsaEtf: outputs.tfsaEtf,
+      rrspEtf: outputs.rrspEtf,
+      margEtf: outputs.margEtf,
+      goalHitPct: bp?.hitProbabilityPct ?? 0,
+      p10Balance: outputs.p10End,
+      p50Balance: outputs.p50End,
+      passesPrincipalCheck: bp?.passesPrincipalCheck ?? true,
+      avgLifespanYrs: outputs.avgLifespanYrs,
+      successRatePct: Math.max(0, 100 - outputs.goingBrokePct),
       maxSafeSpendGuardrail: this.maxSafeSpendResult?.guardrailMaxSafeSpend ?? 0,
       optimalCppOas: this.cppOasResult
         ? `${this.cppOasResult.best.cppStartAge}/${this.cppOasResult.best.oasStartAge}`
         : '65/65',
-      legacyTotalP50: this.legacyResult?.bestPlan.p50CombinedLegacy ?? 0,
+      legacyTotalP50: outputs.legacyP50,
       charityRatioPct: Number(this.charityRatioPct) || 0,
+      inputs,
+      outputs,
       snapshotInputs: { ...this.inputData }
-    });
+    }, forceLog);
     this.bestSavedRun = this.runHistoryService.getBestRun(this.savedRuns);
+  }
+
+  get outputStrategyLabel(): string {
+    const cur = localStorage.getItem('northrunway_output_strategy_v1') || 'rl';
+    const map: Record<string, string> = {
+      rl: 'ML Unified (RL/PPO)',
+      mpc: 'MPC Optimizer',
+      det: 'Deterministic',
+      deterministic: 'Deterministic',
+      self: 'Self Rule'
+    };
+    return map[cur] || String(cur).toUpperCase();
+  }
+
+  get pinnedBaselineRun(): SavedOptimizationRun | null {
+    if (!this.pinnedBaselineId) return null;
+    return this.savedRuns.find(r => r.id === this.pinnedBaselineId) || null;
+  }
+
+  get filteredSavedRuns(): SavedOptimizationRun[] {
+    const q = (this.logFilterText || '').trim().toLowerCase();
+    if (!q) return this.savedRuns;
+    return this.savedRuns.filter(r => {
+      const hay = [
+        r.tag,
+        r.scenarioName,
+        r.strategy,
+        r.tfsaEtf,
+        r.rrspEtf,
+        r.margEtf,
+        r.timestamp,
+        ...(r.inputs?.eventNames || [])
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  snapshotCurrentRun(): void {
+    this.recordCurrentRun('snapshot', this.lastRunDurationMs, true, this.logTagDraft);
+    this.logTagDraft = '';
+  }
+
+  togglePinBaseline(id: string): void {
+    this.pinnedBaselineId = this.pinnedBaselineId === id ? null : id;
+    this.runHistoryService.setPinnedBaselineId(this.pinnedBaselineId);
+  }
+
+  toggleExpandLog(id: string): void {
+    this.expandedLogId = this.expandedLogId === id ? null : id;
+  }
+
+  onLogTagChange(run: SavedOptimizationRun, val: string): void {
+    this.savedRuns = this.runHistoryService.updateTag(run.id, val);
+  }
+
+  deleteSavedRun(id: string): void {
+    this.savedRuns = this.runHistoryService.deleteRun(id);
+    if (this.pinnedBaselineId === id) this.pinnedBaselineId = null;
+    if (this.expandedLogId === id) this.expandedLogId = null;
+    this.bestSavedRun = this.runHistoryService.getBestRun(this.savedRuns);
+  }
+
+  fmtDeltaDollars(cur: number | undefined, base: number | undefined): string {
+    if (cur === undefined || base === undefined) return '';
+    const diff = cur - base;
+    if (Math.abs(diff) < 500) return '0';
+    return this.fmtSignedShort(diff);
+  }
+
+  fmtDeltaPct(cur: number | undefined, base: number | undefined): string {
+    if (cur === undefined || base === undefined) return '';
+    const diff = Math.round((cur - base) * 10) / 10;
+    if (Math.abs(diff) < 0.05) return '0%';
+    return `${diff > 0 ? '+' : ''}${diff.toFixed(1)}%`;
+  }
+
+  fmtDeltaMs(cur: number | undefined, base: number | undefined): string {
+    if (cur === undefined || base === undefined || cur <= 0 || base <= 0) return '';
+    const diff = Math.round(cur - base);
+    if (Math.abs(diff) < 5) return '0ms';
+    return `${diff > 0 ? '+' : ''}${diff}ms`;
+  }
+
+  activeFeatureBadges(run: SavedOptimizationRun): string[] {
+    const f = run.inputs?.features;
+    if (!f) return [];
+    const out: string[] = [];
+    if (f.floorLock) out.push('Floor-Lock');
+    if (f.spendingSmile) out.push('Smile');
+    if (f.spendDividendsFirst) out.push('Div+DTC');
+    if (f.factorBuybacks) out.push('Buybacks');
+    if (f.tailRiskShield) out.push('Shield');
+    if (f.backToWork) out.push('Back-to-Work');
+    if (f.rrspMeltdownMode && f.rrspMeltdownMode !== 'none') out.push(`Melt:${f.rrspMeltdownMode}`);
+    if (f.inflationAdjusted) out.push('Real$');
+    return out;
   }
 
   restoreSavedRun(run: SavedOptimizationRun): void {
@@ -1731,10 +1975,16 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.runHistoryService.exportJson(this.savedRuns);
   }
 
+  exportRunHistoryCsv(): void {
+    this.runHistoryService.exportCsv(this.savedRuns);
+  }
+
   clearRunHistory(): void {
     this.runHistoryService.clearHistory();
     this.savedRuns = [];
     this.bestSavedRun = null;
+    this.pinnedBaselineId = null;
+    this.expandedLogId = null;
   }
 
   runLegacyOptimizer(): void {
@@ -2058,6 +2308,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const runStartMs = performance.now();
     // Pick winning ETF mix FIRST so burndown simulation immediately uses the exact current winner
     this.runTargetGoalOptimizer();
     const cfg = this.getCurrentConfig();
@@ -2185,7 +2436,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       this.sharedService.setHasSurplus(chosenEval.rlStats.successRate >= 0.85);
       this.pathComparison = chosenEval.pathComparison;
       this.buildCombinedAnnualRows();
-      this.recordCurrentRun();
+      this.lastRunDurationMs = Math.round(performance.now() - runStartMs);
+      this.recordCurrentRun('fresh', this.lastRunDurationMs);
       this.saveCachedEval(preCacheKey, chosenEval);
     } catch (err) {
       console.error('RL evaluation failed:', err);
@@ -2301,6 +2553,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   async runSelfRuleMonteCarlo(): Promise<void> {
     if (!this.inputData || this.selfRuleRunning) return;
     this.selfRuleRunning = true;
+    const selfStartMs = performance.now();
     try {
       const cfg = this.getCurrentConfig();
       const order = (this.selfRuleOrderKey || 'rrsp,marg,tfsa').split(',') as ('tfsa' | 'rrsp' | 'marg')[];
@@ -2312,6 +2565,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
         margPct: Number(this.selfRuleMargPct) || 0,
         runs: 160
       });
+      this.lastRunDurationMs = Math.round(performance.now() - selfStartMs);
+      this.recordCurrentRun('self_rule', this.lastRunDurationMs);
       if (this.result) {
         this.renderBurndownChart();
         this.renderAccountBurndownChart();
@@ -2358,7 +2613,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
     this.renderBurndownChart();
   }
 
-  setOutputTab(tab: 'networth' | 'burndown' | 'allocation' | 'frontier'): void {
+  setOutputTab(tab: 'networth' | 'burndown' | 'allocation' | 'frontier' | 'log'): void {
     this.outputTab = tab;
     try { localStorage.setItem('northrunway_output_tab_v1', tab); } catch {}
     setTimeout(() => {

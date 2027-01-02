@@ -2455,3 +2455,304 @@
 .fcs-nums strong {
   color: #f1f5f9;
 }
+
+
+/* Simulation Run Log Tab */
+.tab-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: 10px;
+  font-family: 'Roboto Mono', monospace;
+  font-weight: 700;
+}
+.chart-box.log-tab-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.sim-log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.sim-log-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  outline: none;
+}
+.sim-log-input:focus {
+  border-color: #38bdf8;
+}
+.sim-log-filter {
+  flex: 0 1 130px;
+}
+.sim-log-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sim-log-btn:hover:not(:disabled) {
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+}
+.sim-log-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sim-log-btn-primary {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+.sim-log-btn-primary:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
+.sim-log-btn-danger {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.28);
+}
+.sim-log-baseline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: rgba(250, 204, 21, 0.1);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  color: #fde68a;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+.sim-log-unpin {
+  background: transparent;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  color: #fde68a;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.sim-log-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.42);
+}
+.sim-log-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.sim-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.sim-log-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #1b2230;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 7px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+.sim-log-table th.num,
+.sim-log-table td.num {
+  text-align: right;
+}
+.sim-log-table th.act,
+.sim-log-table td.act {
+  text-align: right;
+  white-space: nowrap;
+}
+.sim-log-table td.mono {
+  font-family: 'Roboto Mono', monospace;
+}
+.sim-log-row {
+  cursor: pointer;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+  transition: background 0.12s ease;
+}
+.sim-log-row:hover {
+  background: rgba(56, 189, 248, 0.07);
+}
+.sim-log-row.pinned {
+  background: rgba(250, 204, 21, 0.08);
+}
+.sim-log-row.expanded {
+  background: rgba(56, 189, 248, 0.1);
+}
+.sim-log-row td {
+  padding: 6px 8px;
+  vertical-align: middle;
+  color: #e2e8f0;
+}
+.sl-meta-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sl-time {
+  font-family: 'Roboto Mono', monospace;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+.sl-scen {
+  font-weight: 600;
+  color: #e2e8f0;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-src {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+.sl-meta-sub {
+  font-size: 10.5px;
+  color: #38bdf8;
+  margin-top: 1px;
+  max-width: 185px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl-sub-muted {
+  font-size: 10px;
+  color: #94a3b8;
+}
+.sl-delta {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 1px;
+}
+.sl-delta.good {
+  color: #34d399;
+}
+.sl-delta.bad {
+  color: #f87171;
+}
+.sl-icon-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 2px;
+}
+.sl-icon-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #f8fafc;
+}
+.sl-icon-btn.active {
+  color: #facc15;
+}
+.sl-icon-btn.sl-del:hover {
+  color: #f87171;
+}
+.sim-log-detail-row td {
+  padding: 8px 10px 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+.sl-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.sl-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #7dd3fc;
+  margin-bottom: 5px;
+}
+.sl-detail-strat {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+.sl-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  margin-bottom: 3px;
+  color: #94a3b8;
+}
+.sl-kv strong {
+  color: #e2e8f0;
+  font-family: 'Roboto Mono', monospace;
+  font-weight: 600;
+  text-align: right;
+}
+.sl-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.sl-badge {
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: #bae6fd;
+}
+.sl-tag-edit {
+  margin-top: 6px;
+}
+.sl-tag-edit .sim-log-input {
+  width: 100%;
+  height: 25px;
+  font-size: 11px;
+}

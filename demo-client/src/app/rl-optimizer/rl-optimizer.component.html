@@ -95,7 +95,8 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
-          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'log'" [attr.aria-selected]="outputTab === 'log'" (click)="setOutputTab('log')">Run Log <span class="tab-count-badge" *ngIf="savedRuns.length">{{ savedRuns.length }}</span></button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
         </div>
         <div class="chart-toolbar" *ngIf="burndownViewMode === 'density'">
           <span [style.visibility]="mcRefiningActive ? 'visible' : 'hidden'" style="font-size:10px; color:#a3be8c; font-family:'Roboto Mono', monospace; white-space:nowrap; flex-shrink:0; width:138px; overflow:hidden;">
@@ -188,7 +189,8 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
-          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'log'" [attr.aria-selected]="outputTab === 'log'" (click)="setOutputTab('log')">Run Log <span class="tab-count-badge" *ngIf="savedRuns.length">{{ savedRuns.length }}</span></button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
         </div>
         <div class="canvas-holder burndown-canvas-holder">
           <canvas id="RlAccountBurndownChart"></canvas>
@@ -202,8 +204,9 @@
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'log'" [attr.aria-selected]="outputTab === 'log'" (click)="setOutputTab('log')">Run Log <span class="tab-count-badge" *ngIf="savedRuns.length">{{ savedRuns.length }}</span></button>
           <div class="frontier-metric-toggle" role="group" aria-label="Frontier view mode">
-            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'curves'" (click)="setFrontierXMetric('curves')">0?100% Curves</button>
+            <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'curves'" (click)="setFrontierXMetric('curves')">0&ndash;100% Curves</button>
             <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'dd'" (click)="setFrontierXMetric('dd')">Drawdown Frontier</button>
             <button type="button" class="bbt-btn" [class.active]="frontierXMetric === 'p10'" (click)="setFrontierXMetric('p10')">P10 vs Median</button>
           </div>
@@ -224,13 +227,154 @@
         </div>
       </div>
 
+      <!-- Simulation Run Log Tab -->
+      <div class="chart-box output-tab-card log-tab-card" [style.display]="outputTab === 'log' ? 'flex' : 'none'">
+        <div class="card-inline-tabs" role="tablist" aria-label="Output view">
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'log'" [attr.aria-selected]="outputTab === 'log'" (click)="setOutputTab('log')">Run Log <span class="tab-count-badge" *ngIf="savedRuns.length">{{ savedRuns.length }}</span></button>
+        </div>
+
+        <div class="sim-log-toolbar">
+          <input type="text" class="sim-log-input" [(ngModel)]="logTagDraft" (keydown.enter)="snapshotCurrentRun()" placeholder="Label snapshot (e.g. +TLH, 1yr cash)..." aria-label="Snapshot label" />
+          <button type="button" class="sim-log-btn sim-log-btn-primary" (click)="snapshotCurrentRun()" title="Log current inputs & outputs right now">+ Snapshot</button>
+          <input type="text" class="sim-log-input sim-log-filter" [(ngModel)]="logFilterText" placeholder="Filter runs..." aria-label="Filter simulation log" />
+          <button type="button" class="sim-log-btn" (click)="exportRunHistory()" [disabled]="!savedRuns.length" title="Download full JSON log">JSON</button>
+          <button type="button" class="sim-log-btn" (click)="exportRunHistoryCsv()" [disabled]="!savedRuns.length" title="Download CSV spreadsheet">CSV</button>
+          <button type="button" class="sim-log-btn sim-log-btn-danger" (click)="clearRunHistory()" [disabled]="!savedRuns.length" title="Clear all logged runs">Clear</button>
+        </div>
+
+        <div class="sim-log-baseline-banner" *ngIf="pinnedBaselineRun as base">
+          <span>&#9733; Comparing against baseline: <strong>{{ base.tag || base.scenarioName || base.timestamp }}</strong> ({{ base.tfsaEtf }}/{{ base.rrspEtf }}/{{ base.margEtf }}, Legacy {{ fmtShort(base.outputs?.legacyP50 ?? base.legacyTotalP50) }})</span>
+          <button type="button" class="sim-log-unpin" (click)="togglePinBaseline(base.id)">Unpin</button>
+        </div>
+
+        <div class="sim-log-scroll">
+          <div class="sim-log-empty" *ngIf="!filteredSavedRuns.length">
+            No simulation runs logged yet. Every run is logged automatically, or click <strong>+ Snapshot</strong> above to capture the current state.
+          </div>
+
+          <table class="sim-log-table" *ngIf="filteredSavedRuns.length">
+            <thead>
+              <tr>
+                <th>Run / Tag</th>
+                <th>Mix</th>
+                <th class="num">Broke</th>
+                <th class="num">Legacy P50</th>
+                <th class="num">Max DD</th>
+                <th class="num">Tax Saved</th>
+                <th class="num">Time</th>
+                <th class="act">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <ng-container *ngFor="let r of filteredSavedRuns">
+                <tr class="sim-log-row" [class.pinned]="pinnedBaselineId === r.id" [class.expanded]="expandedLogId === r.id" (click)="toggleExpandLog(r.id)">
+                  <td>
+                    <div class="sl-meta-top">
+                      <span class="sl-time">{{ r.timestamp }}</span>
+                      <span class="sl-scen">{{ r.scenarioName || 'Default' }}</span>
+                      <span class="sl-src" *ngIf="r.outputs?.source && r.outputs?.source !== 'fresh'">{{ r.outputs?.source }}</span>
+                    </div>
+                    <div class="sl-meta-sub" *ngIf="r.tag">{{ r.tag }}</div>
+                  </td>
+                  <td class="mono">
+                    <div>{{ r.tfsaEtf }}/{{ r.rrspEtf }}/{{ r.margEtf }}</div>
+                    <div class="sl-sub-muted" *ngIf="r.outputs?.cashWedgeYrs !== undefined">{{ r.outputs?.cashWedgeYrs }}y cash</div>
+                  </td>
+                  <td class="num mono">
+                    <div [style.color]="(r.outputs?.goingBrokePct ?? (100 - r.successRatePct)) <= 0.1 ? '#34d399' : '#f87171'">
+                      {{ (r.outputs?.goingBrokePct ?? (100 - r.successRatePct)) | number:'1.0-1' }}%
+                    </div>
+                    <div class="sl-delta" *ngIf="pinnedBaselineRun && pinnedBaselineId !== r.id"
+                         [class.good]="(r.outputs?.goingBrokePct ?? 0) < (pinnedBaselineRun.outputs?.goingBrokePct ?? 0)"
+                         [class.bad]="(r.outputs?.goingBrokePct ?? 0) > (pinnedBaselineRun.outputs?.goingBrokePct ?? 0)">
+                      {{ fmtDeltaPct(r.outputs?.goingBrokePct, pinnedBaselineRun.outputs?.goingBrokePct) }}
+                    </div>
+                  </td>
+                  <td class="num mono">
+                    <div>{{ fmtShort(r.outputs?.legacyP50 ?? r.legacyTotalP50) }}</div>
+                    <div class="sl-delta" *ngIf="pinnedBaselineRun && pinnedBaselineId !== r.id"
+                         [class.good]="(r.outputs?.legacyP50 ?? r.legacyTotalP50) > (pinnedBaselineRun.outputs?.legacyP50 ?? pinnedBaselineRun.legacyTotalP50)"
+                         [class.bad]="(r.outputs?.legacyP50 ?? r.legacyTotalP50) < (pinnedBaselineRun.outputs?.legacyP50 ?? pinnedBaselineRun.legacyTotalP50)">
+                      {{ fmtDeltaDollars(r.outputs?.legacyP50 ?? r.legacyTotalP50, pinnedBaselineRun.outputs?.legacyP50 ?? pinnedBaselineRun.legacyTotalP50) }}
+                    </div>
+                  </td>
+                  <td class="num mono">
+                    <div style="color:#facc15;">-{{ (r.outputs?.maxDdPct ?? 0) | number:'1.0-1' }}%</div>
+                    <div class="sl-delta" *ngIf="pinnedBaselineRun && pinnedBaselineId !== r.id"
+                         [class.good]="(r.outputs?.maxDdPct ?? 0) < (pinnedBaselineRun.outputs?.maxDdPct ?? 0)"
+                         [class.bad]="(r.outputs?.maxDdPct ?? 0) > (pinnedBaselineRun.outputs?.maxDdPct ?? 0)">
+                      {{ fmtDeltaPct(r.outputs?.maxDdPct, pinnedBaselineRun.outputs?.maxDdPct) }}
+                    </div>
+                  </td>
+                  <td class="num mono">
+                    <div [style.color]="(r.outputs?.taxesSavedVsStatic ?? 0) >= 0 ? '#34d399' : '#f87171'">
+                      {{ r.outputs ? fmtSignedShort(r.outputs.taxesSavedVsStatic) : '?' }}
+                    </div>
+                    <div class="sl-delta" *ngIf="pinnedBaselineRun && pinnedBaselineId !== r.id && r.outputs && pinnedBaselineRun.outputs"
+                         [class.good]="r.outputs.taxesSavedVsStatic > pinnedBaselineRun.outputs.taxesSavedVsStatic"
+                         [class.bad]="r.outputs.taxesSavedVsStatic < pinnedBaselineRun.outputs.taxesSavedVsStatic">
+                      {{ fmtDeltaDollars(r.outputs.taxesSavedVsStatic, pinnedBaselineRun.outputs.taxesSavedVsStatic) }}
+                    </div>
+                  </td>
+                  <td class="num mono">
+                    <div>{{ r.outputs?.durationMs ? (r.outputs!.durationMs + 'ms') : '?' }}</div>
+                    <div class="sl-delta" *ngIf="pinnedBaselineRun && pinnedBaselineId !== r.id && r.outputs?.durationMs && pinnedBaselineRun.outputs?.durationMs"
+                         [class.good]="r.outputs!.durationMs < pinnedBaselineRun.outputs!.durationMs"
+                         [class.bad]="r.outputs!.durationMs > pinnedBaselineRun.outputs!.durationMs">
+                      {{ fmtDeltaMs(r.outputs?.durationMs, pinnedBaselineRun.outputs?.durationMs) }}
+                    </div>
+                  </td>
+                  <td class="act" (click)="$event.stopPropagation()">
+                    <button type="button" class="sl-icon-btn" [class.active]="pinnedBaselineId === r.id" (click)="togglePinBaseline(r.id)" title="Pin as baseline for delta comparison">&#9733;</button>
+                    <button type="button" class="sl-icon-btn" (click)="restoreSavedRun(r)" title="Restore these inputs">&#8634;</button>
+                    <button type="button" class="sl-icon-btn sl-del" (click)="deleteSavedRun(r.id)" title="Delete log entry">&times;</button>
+                  </td>
+                </tr>
+
+                <tr class="sim-log-detail-row" *ngIf="expandedLogId === r.id">
+                  <td colspan="8">
+                    <div class="sl-detail-grid">
+                      <div class="sl-detail-col">
+                        <div class="sl-detail-head">INPUTS <span class="sl-detail-strat">{{ r.strategy || r.inputs?.strategy }}</span></div>
+                        <div class="sl-kv"><span>Balances</span><strong>{{ fmtShort(r.startingPrincipal) }} (TFSA {{ fmtShort(r.inputs?.balances?.tfsa ?? 0) }} / RRSP {{ fmtShort(r.inputs?.balances?.rrsp ?? 0) }} / NR {{ fmtShort(r.inputs?.balances?.nonReg ?? 0) }})</strong></div>
+                        <div class="sl-kv"><span>Spend / Income</span><strong>{{ fmtShort(r.annualSpend) }}/yr ({{ r.inputs?.spending?.mode || '$' }}) &middot; Inc {{ fmtShort(r.otherIncome) }}/yr</strong></div>
+                        <div class="sl-kv"><span>Horizon &amp; Floor</span><strong>Age {{ r.ageRange }} &middot; Floor {{ r.inputs?.safetyFloor?.enabled ? (fmtShort(r.inputs!.safetyFloor.amount) + ' @ ' + r.inputs!.safetyFloor.worstPct + '%') : 'OFF' }}</strong></div>
+                        <div class="sl-kv" *ngIf="r.inputs?.eventNames?.length"><span>Events ({{ r.inputs?.eventsCount }})</span><strong>{{ r.inputs!.eventNames.join(', ') }}</strong></div>
+                        <div class="sl-badges" *ngIf="activeFeatureBadges(r).length">
+                          <span class="sl-badge" *ngFor="let b of activeFeatureBadges(r)">{{ b }}</span>
+                        </div>
+                      </div>
+                      <div class="sl-detail-col">
+                        <div class="sl-detail-head">OUTPUTS &amp; NOTE</div>
+                        <div class="sl-kv"><span>P50 / P10 End</span><strong>{{ fmtShort(r.outputs?.p50End ?? r.p50Balance) }} / {{ fmtShort(r.outputs?.p10End ?? r.p10Balance) }}</strong></div>
+                        <div class="sl-kv"><span>Extra Gains vs Naive</span><strong>{{ r.outputs ? fmtSignedShort(r.outputs.extraGainsVsStatic) : '?' }}</strong></div>
+                        <div class="sl-kv"><span>Taxes Saved (Rand / Naive)</span><strong>{{ r.outputs ? fmtSignedShort(r.outputs.taxesSavedVsRandom) : '?' }} / {{ r.outputs ? fmtSignedShort(r.outputs.taxesSavedVsStatic) : '?' }}</strong></div>
+                        <div class="sl-kv"><span>Paths &amp; Runtime</span><strong>{{ r.inputs?.evalRuns || 60 }} paths &middot; {{ r.outputs?.durationMs || 0 }} ms</strong></div>
+                        <div class="sl-tag-edit">
+                          <input type="text" class="sim-log-input" [ngModel]="r.tag || ''" (ngModelChange)="onLogTagChange(r, $event)" (click)="$event.stopPropagation()" placeholder="Add note / feature tag..." />
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </ng-container>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- Optimized Allocation and Withdrawal Plan -->
       <div class="chart-box alloc-tab-card output-tab-card" [style.display]="outputTab === 'allocation' ? 'flex' : 'none'">
         <div class="card-inline-tabs" role="tablist" aria-label="Output view">
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'networth'" [attr.aria-selected]="outputTab === 'networth'" (click)="setOutputTab('networth')">Net Worth</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'allocation'" [attr.aria-selected]="outputTab === 'allocation'" (click)="setOutputTab('allocation')">Optimal Allocation / Withdrawal</button>
           <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'burndown'" [attr.aria-selected]="outputTab === 'burndown'" (click)="setOutputTab('burndown')">Burndown</button>
-          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'frontier'" [attr.aria-selected]="outputTab === 'frontier'" (click)="setOutputTab('frontier')">Safety Frontier</button>
+          <button type="button" role="tab" class="output-tab-btn" [class.active]="outputTab === 'log'" [attr.aria-selected]="outputTab === 'log'" (click)="setOutputTab('log')">Run Log <span class="tab-count-badge" *ngIf="savedRuns.length">{{ savedRuns.length }}</span></button><div class="burndown-btw-toggle" *ngIf="(outputTab === 'burndown' || outputTab === 'allocation') && inputData?.enableBackToWork" role="group" aria-label="Back-to-work toggle"><button type="button" class="bbt-btn" [class.active]="!burndownBackToWork" (click)="setBurndownBackToWork(false)">Without</button><button type="button" class="bbt-btn" [class.active]="burndownBackToWork" (click)="setBurndownBackToWork(true)">With Back-to-Work</button></div>
         </div>
         <div class="canvas-holder alloc-canvas-holder">
           <canvas id="RlAnnualUseChart"></canvas>
