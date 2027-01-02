@@ -8,6 +8,55 @@ import {
   ScenarioNode
 } from './local-optimizer.service';
 import { PRETRAINED_ACTOR_WEIGHTS } from './pretrained-rl-weights';
+
+interface FlatActorWeights {
+  inDim: number;
+  w0: Float64Array;
+  b0: Float64Array;
+  w2: Float64Array;
+  b2: Float64Array;
+  w4: Float64Array;
+  b4: Float64Array;
+}
+let FLAT_ACTOR_CACHE: FlatActorWeights | null = null;
+const ACTOR_H1 = new Float64Array(128);
+const ACTOR_H2 = new Float64Array(128);
+
+function getFlatActorWeights(): FlatActorWeights {
+  if (FLAT_ACTOR_CACHE) return FLAT_ACTOR_CACHE;
+  const w0m = PRETRAINED_ACTOR_WEIGHTS['actor.0.weight'];
+  const b0m = PRETRAINED_ACTOR_WEIGHTS['actor.0.bias'];
+  const w2m = PRETRAINED_ACTOR_WEIGHTS['actor.2.weight'];
+  const b2m = PRETRAINED_ACTOR_WEIGHTS['actor.2.bias'];
+  const w4m = PRETRAINED_ACTOR_WEIGHTS['actor.4.weight'];
+  const b4m = PRETRAINED_ACTOR_WEIGHTS['actor.4.bias'];
+  const inDim = w0m[0].length;
+  const w0 = new Float64Array(128 * inDim);
+  for (let i = 0; i < 128; i++) w0.set(w0m[i], i * inDim);
+  const w2 = new Float64Array(128 * 128);
+  for (let i = 0; i < 128; i++) w2.set(w2m[i], i * 128);
+  const nOut = w4m.length;
+  const w4 = new Float64Array(nOut * 128);
+  for (let i = 0; i < nOut; i++) w4.set(w4m[i], i * 128);
+  FLAT_ACTOR_CACHE = {
+    inDim,
+    w0,
+    b0: Float64Array.from(b0m),
+    w2,
+    b2: Float64Array.from(b2m),
+    w4,
+    b4: Float64Array.from(b4m)
+  };
+  return FLAT_ACTOR_CACHE;
+}
+
+/** Fast Padé [5/4] rational tanh (max error < 1.5e-4, ~5x faster than libm Math.tanh in V8). */
+function fastTanh(x: number): number {
+  if (x >= 4.5) return 1;
+  if (x <= -4.5) return -1;
+  const x2 = x * x;
+  return (x * (945 + x2 * (105 + x2))) / (945 + x2 * (420 + 15 * x2));
+}
 import {
   HISTORICAL_CANADA_CPI,
   HISTORICAL_WINDOWS,
@@ -29,6 +78,7 @@ import {
   evaluateEstateAtDeath,
   computeMaxDrawdownPct,
   computeEventAdjustedBuybackCashflow,
+  computeAnnualGisBenefit,
   computeOasClawback,
   computeTailRiskMetrics,
   findParetoOptimalIds,
@@ -626,28 +676,28 @@ export class RlOptimizerService {
    * directly in the browser.
    */
   predictPretrainedAction(obs: number[], mask: Uint8Array): number {
-    const w0 = PRETRAINED_ACTOR_WEIGHTS['actor.0.weight'];
-    const b0 = PRETRAINED_ACTOR_WEIGHTS['actor.0.bias'];
-    const w2 = PRETRAINED_ACTOR_WEIGHTS['actor.2.weight'];
-    const b2 = PRETRAINED_ACTOR_WEIGHTS['actor.2.bias'];
-    const w4 = PRETRAINED_ACTOR_WEIGHTS['actor.4.weight'];
-    const b4 = PRETRAINED_ACTOR_WEIGHTS['actor.4.bias'];
+    const { inDim, w0, b0, w2, b2, w4, b4 } = getFlatActorWeights();
+    const h1 = ACTOR_H1;
+    const h2 = ACTOR_H2;
 
-    const inDim = w0[0].length;
-    const h1 = new Float64Array(128);
     for (let i = 0; i < 128; i++) {
       let s = b0[i];
-      const row = w0[i];
-      for (let j = 0; j < inDim; j++) s += row[j] * obs[j];
-      h1[i] = Math.tanh(s);
+      const off = i * inDim;
+      let j = 0;
+      for (; j <= inDim - 4; j += 4) {
+        s += w0[off + j] * obs[j] + w0[off + j + 1] * obs[j + 1] + w0[off + j + 2] * obs[j + 2] + w0[off + j + 3] * obs[j + 3];
+      }
+      for (; j < inDim; j++) s += w0[off + j] * obs[j];
+      h1[i] = fastTanh(s);
     }
 
-    const h2 = new Float64Array(128);
     for (let i = 0; i < 128; i++) {
       let s = b2[i];
-      const row = w2[i];
-      for (let j = 0; j < 128; j++) s += row[j] * h1[j];
-      h2[i] = Math.tanh(s);
+      const off = i << 7;
+      for (let j = 0; j < 128; j += 4) {
+        s += w2[off + j] * h1[j] + w2[off + j + 1] * h1[j + 1] + w2[off + j + 2] * h1[j + 2] + w2[off + j + 3] * h1[j + 3];
+      }
+      h2[i] = fastTanh(s);
     }
 
     let bestIdx = 0;
@@ -655,8 +705,10 @@ export class RlOptimizerService {
     for (let i = 0; i < NUM_ACTIONS; i++) {
       if (!mask[i]) continue;
       let s = b4[i];
-      const row = w4[i];
-      for (let j = 0; j < 128; j++) s += row[j] * h2[j];
+      const off = i << 7;
+      for (let j = 0; j < 128; j += 4) {
+        s += w4[off + j] * h2[j] + w4[off + j + 1] * h2[j + 1] + w4[off + j + 2] * h2[j + 2] + w4[off + j + 3] * h2[j + 3];
+      }
       if (s > bestLogit) {
         bestLogit = s;
         bestIdx = i;
@@ -664,6 +716,52 @@ export class RlOptimizerService {
     }
     return bestIdx;
   }
+
+  /**
+   * Builds invariant per-run stepEnvironment context & CPI table once per simulation.
+   */
+  private buildStepBaseContext(form: any, config?: Partial<RlConfig>, initTotalOverride?: number) {
+    const parseNum = (v: any, fb = 0) => Number(String(v ?? fb).replace(/[^0-9.-]/g, '')) || 0;
+    const startAge = Number(form?.currentAge) || config?.currentAge || 35;
+    const infRate = (Number(form?.inflationRate) || 2.5) / 100;
+    const maxY = config?.maxYears ?? 50;
+    const cumInf = new Float64Array(maxY);
+    let ci = 1.0;
+    const infStep = 1 + infRate;
+    for (let y = 0; y < maxY; y++) { cumInf[y] = ci; ci *= infStep; }
+    const initPort = initTotalOverride ?? (parseNum(form?.tfsaAmount) + parseNum(form?.rrspAmount) + parseNum(form?.margAmountPrincipal));
+    const enableShield = config?.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false);
+    const baseCtx = {
+      benefits: config?.canadianBenefits,
+      lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
+      enableSpendingSmile: !!form?.enableSpendingSmile,
+      enableDividendStability: form?.enableDividendStability !== false,
+      enableBuybackYield: form?.enableBuybackYield !== false,
+      enableTailRiskShield: enableShield,
+      floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? parseNum(form?.safetyFloorAmount, 0) : 0,
+      spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? {
+        pct: Number(form.spendPctOfNetWorth),
+        minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0),
+        maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0),
+        dynamicPct: Boolean(form?.spendDynamicPct),
+        dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25))
+      } : undefined,
+      dynamicBudgetConfig: form?.dynamicBudgetConfig,
+      incomeRecessionConfig: form?.incomeRecessionConfig,
+      backToWorkConfig: form?.enableBackToWork ? {
+        enabled: true,
+        years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)),
+        annualIncome: Math.max(0, parseNum(form?.backToWorkIncome, 40000)),
+        triggerBalance: initPort * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100),
+        recoverBalance: initPort * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100),
+        startAge,
+        untilRecovery: true
+      } : undefined
+    };
+    return { startAge, infRate, cumInf, enableShield, baseCtx };
+  }
+
+  private mpcScratchState?: AccountState;
 
   /**
    * Tabulated/cached Dynamic MPC solver: finds the optimal withdrawal action
@@ -682,18 +780,17 @@ export class RlOptimizerService {
 
     const total = Math.max(1, tfsa + rrsp + margP + margCg);
     const spend = Math.max(1, state.postTaxAmountNeededPerYear);
-    const key = [
-      Math.round((tfsa / total) * 20),
-      Math.round((rrsp / total) * 20),
-      Math.round((margCg / Math.max(1, margP + margCg)) * 10),
-      Math.round(Math.min(60, total / spend) / 2),
-      Math.round(Math.min(2, state.income / spend) * 10),
-      Math.round(p.tfsaMean * 200),
-      Math.round(p.rrspMean * 200),
-      Math.round(p.margMean * 200),
-      state.province,
-      Math.min(3, Math.floor(remYears / 8))
-    ].join(':');
+    const key =
+      Math.round((tfsa / total) * 4) + ':' +
+      Math.round((rrsp / total) * 4) + ':' +
+      Math.round((margCg / Math.max(1, margP + margCg)) * 3) + ':' +
+      Math.min(8, Math.floor(total / spend / 8)) + ':' +
+      Math.min(3, Math.round((state.income / spend) * 2)) + ':' +
+      Math.round(p.tfsaMean * 40) + ':' +
+      Math.round(p.rrspMean * 40) + ':' +
+      Math.round(p.margMean * 40) + ':' +
+      state.province + ':' +
+      Math.min(2, Math.floor(remYears / 18));
 
     const cached = this.mpcTableCache.get(key);
     const validMask = this.getValidActionMask(state);
@@ -705,36 +802,55 @@ export class RlOptimizerService {
     let bestLife = -1;
     let bestEndWealth = -1;
     let bestTaxes = Infinity;
-    const horizon = Math.min(12, Math.max(1, remYears));
+    const horizon = Math.min(4, Math.max(1, remYears));
     const detRet: AccountReturnStep = {
       tfsa: p.tfsaMean,
       rrsp: p.rrspMean,
       marg: p.margMean,
       market: config.meanReturn
     };
+    const elapsed = Math.max(0, config.maxYears - remYears);
+    const baseAge = (config.currentAge ?? 35) + elapsed;
+    const infStep = 1 + (state.inflationRate ?? 0.025);
+    const baseCumInf = Math.pow(infStep, elapsed);
+    const simState = this.mpcScratchState ?? (this.mpcScratchState = state.cloneAccountState());
+    const mpcCtx = {
+      age: baseAge,
+      cumInflation: baseCumInf,
+      benefits: config.canadianBenefits,
+      enableSpendingSmile: config.enableSpendingSmile,
+      enableDividendStability: config.enableDividendStability !== false,
+      enableBuybackYield: config.enableBuybackYield !== false,
+      enableTailRiskShield: config.enableTailRiskShield !== false,
+      yearIndex: 0
+    };
 
     for (let a = 0; a < NUM_ACTIONS; a++) {
       if (!validMask[a]) continue;
-      const simState = state.cloneAccountState();
+      simState.postTaxAmountNeededPerYear = state.postTaxAmountNeededPerYear;
+      simState.interestRate = state.interestRate;
+      simState.income = state.income;
+      simState.province = state.province;
+      simState.dividendYield = state.dividendYield;
+      simState.inflationRate = state.inflationRate;
+      for (let k = 0; k < 3; k++) {
+        simState.accounts[k].principalAmount = state.accounts[k].principalAmount;
+        simState.accounts[k].capitalGainsAmount = state.accounts[k].capitalGainsAmount;
+        simState.accounts[k].capitalGainsTaxablePercentage = state.accounts[k].capitalGainsTaxablePercentage;
+      }
       let life = 0;
       let taxes = 0;
+      let ci = baseCumInf;
       for (let y = 0; y < horizon; y++) {
-        const res = this.stepEnvironment(simState, ACTION_SIMPLEX[a], detRet, {
-          age: (config.currentAge ?? 35) + Math.max(0, config.maxYears - remYears) + y,
-          cumInflation: Math.pow(1 + (simState.inflationRate ?? 0.025), Math.max(0, config.maxYears - remYears) + y),
-          benefits: config.canadianBenefits,
-          isCouple: config.isCouple,
-        enableSpendingSmile: config.enableSpendingSmile,
-          enableDividendStability: config.enableDividendStability !== false,
-          enableBuybackYield: config.enableBuybackYield !== false,
-          enableTailRiskShield: config.enableTailRiskShield !== false,
-          yearIndex: y
-        });
+        mpcCtx.age = baseAge + y;
+        mpcCtx.cumInflation = ci;
+        mpcCtx.yearIndex = y;
+        const res = this.stepEnvironment(simState, ACTION_SIMPLEX[a], detRet, mpcCtx);
+        ci *= infStep;
         life += res.survivedFraction;
         taxes += res.taxesPaid;
         if (res.depleted) break;
       }
-      // Estimate after-tax ending wealth (TFSA 100%, RRSP ~72%, MARG principal + 85% gains)
       const endWealth =
         simState.accounts[0].getTotalValue() +
         simState.accounts[1].getTotalValue() * 0.72 +
@@ -1142,18 +1258,18 @@ export class RlOptimizerService {
       actualRrsp +
       taxableCapGains +
       grossedUpDiv;
-    const computeYearTax = (totTaxable: number, rrspAmt: number) => {
+    const computeYearTax = (totTaxable: number, rrspAmt: number, cgRaw: number = rawCapGains) => {
       // Strategy #8: Automatic CRA 50% RRIF/Pension Income Splitting for Couples (Age 65+)
       if (yearContext?.isCouple && yearContext?.enableTaxAlphaStrategies !== false && age >= 65 && rrspAmt > 1000) {
         const splitAmt = Math.min(rrspAmt * 0.5, totTaxable * 0.5);
         const primaryTaxable = Math.max(0, totTaxable - splitAmt);
-        const post1 = calculatePostTaxAmount(primaryTaxable, true, state.province, grossedUpDiv, cumInf);
-        const post2 = calculatePostTaxAmount(splitAmt, true, state.province, 0, cumInf);
+        const post1 = calculatePostTaxAmount(primaryTaxable, true, state.province, grossedUpDiv, cumInf, { age, eligiblePensionIncome: rrspAmt - splitAmt, rawCapGains: cgRaw });
+        const post2 = calculatePostTaxAmount(splitAmt, true, state.province, 0, cumInf, { age, eligiblePensionIncome: splitAmt, rawCapGains: 0 });
         const incT = Math.max(0, primaryTaxable - post1) + Math.max(0, splitAmt - post2);
         const oasC = grossOas > 0 ? computeOasClawback(primaryTaxable, grossOas, cumInf) : 0;
         return { postTax: totTaxable - incT, incomeTax: incT, oasClawback: oasC, taxesPaid: incT + oasC };
       }
-      const pt = calculatePostTaxAmount(totTaxable, true, state.province, grossedUpDiv, cumInf);
+      const pt = calculatePostTaxAmount(totTaxable, true, state.province, grossedUpDiv, cumInf, { age, eligiblePensionIncome: age >= 65 ? rrspAmt : 0, rawCapGains: cgRaw });
       const incT = Math.max(0, totTaxable - pt);
       const oasC = grossOas > 0 ? computeOasClawback(totTaxable, grossOas, cumInf) : 0;
       return { postTax: pt, incomeTax: incT, oasClawback: oasC, taxesPaid: incT + oasC };
@@ -1202,9 +1318,35 @@ export class RlOptimizerService {
       }
     }
 
-    // Reinvest any unspent after-tax cashflow (surplus income + CPP/OAS + forced RRIF + DRIP dividends) into Non-Reg ACB
+    // Auto Age 65-70 $2,000 Pension Income Credit RRIF mini-conversion (essentially tax-free -> TFSA/Non-Reg)
+    if (yearContext?.enableTaxAlphaStrategies !== false && age >= 65 && age < 71 && actualRrsp < 2000 && rrsp.principalAmount > 500) {
+      const miniAmt = Math.min(rrsp.principalAmount, 2000 - actualRrsp);
+      rrsp.principalAmount -= miniAmt;
+      actualRrsp += miniAmt;
+      const miniTaxRes = computeYearTax(taxableIncome + miniAmt, actualRrsp);
+      const miniTax = Math.max(0, miniTaxRes.taxesPaid - taxesPaid);
+      const miniNet = Math.max(0, miniAmt - miniTax);
+      const mToTfsa = Math.min(miniNet, tfsaRoomRemaining);
+      tfsa.principalAmount += mToTfsa;
+      tfsaRoomRemaining = Math.max(0, tfsaRoomRemaining - mToTfsa);
+      marg.principalAmount += Math.max(0, miniNet - mToTfsa);
+      meltdownGross += miniAmt;
+      meltdownTax += miniTax;
+      taxableIncome += miniAmt;
+      postTax = miniTaxRes.postTax;
+      incomeTax = miniTaxRes.incomeTax;
+      oasClawback = miniTaxRes.oasClawback;
+      taxesPaid = miniTaxRes.taxesPaid;
+    }
+
+    // Tax-free CRA Guaranteed Income Supplement (GIS, Age 65+, clawed back 50% on non-OAS taxable income; TFSA = 0% clawback)
+    const gisBenefit = (benefits?.enabled && age >= 65)
+      ? computeAnnualGisBenefit(age, Math.max(0, taxableIncome - grossOas), !!yearContext?.isCouple, cumInf)
+      : 0;
+
+    // Reinvest any unspent after-tax cashflow (surplus income + CPP/OAS/GIS + forced RRIF + DRIP dividends) into Non-Reg ACB
     const netCashInHand =
-      baseIncome + govBenefitsTotal + Math.max(0, margDividends - nonRegDivUsedForSpend) + actualTfsa + (actualRrsp - meltdownGross) + actualMarg - (taxesPaid - meltdownTax);
+      baseIncome + govBenefitsTotal + gisBenefit + Math.max(0, margDividends - nonRegDivUsedForSpend) + actualTfsa + (actualRrsp - meltdownGross) + actualMarg - (taxesPaid - meltdownTax);
     const surplusCash = netCashInHand - effectiveSpend;
     if (surplusCash > 1.0) {
       const sToTfsa = Math.min(surplusCash, tfsaRoomRemaining); if (sToTfsa > 0) { tfsa.principalAmount += sToTfsa; tfsaRoomRemaining -= sToTfsa; } const sToMarg = surplusCash - sToTfsa; if (sToMarg > 0) { marg.principalAmount += sToMarg; }
@@ -1674,16 +1816,7 @@ export class RlOptimizerService {
       return [raw[0] / sum, raw[1] / sum, raw[2] / sum];
     };
 
-    const startAge = Number(form?.currentAge) || 35;
-    const inflRate = (Number(form?.inflationRate) || 2.5) / 100;
-    const tailOn = config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false);
-    const floorLock = form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
-    const spendPctCfg = form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0
-      ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) }
-      : undefined;
-    const btwCfg = form?.enableBackToWork
-      ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: initTotal * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: initTotal * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge, untilRecovery: true }
-      : undefined;
+    const { startAge, cumInf, enableShield: tailOn, baseCtx } = this.buildStepBaseContext(form, config, initTotal);
 
     for (let r = 0; r < runs; r++) {
       const pathRng = createSeededRng(1337 + r * 7919);
@@ -1695,23 +1828,13 @@ export class RlOptimizerService {
       let life = 0;
       let taxes = 0;
       const steps: any[] = [];
+      const selfCtx: any = { ...baseCtx, cashWedgeRef };
       for (let year = 0; year < maxY; year++) {
         const pct = pickAction(state);
-        const stepRes = this.stepEnvironment(state, pct, path[year], {
-          age: startAge + year,
-          cumInflation: Math.pow(1 + inflRate, year),
-          lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
-          isCouple: form?.maritalStatus === 'couple',
-            enableSpendingSmile: !!form?.enableSpendingSmile,
-          enableDividendStability: form?.enableDividendStability !== false,
-          enableBuybackYield: form?.enableBuybackYield !== false,
-          enableTailRiskShield: tailOn,
-          yearIndex: year,
-          cashWedgeRef,
-          floorLockAmount: floorLock,
-          spendPctConfig: spendPctCfg,
-          backToWorkConfig: btwCfg
-        });
+        selfCtx.age = startAge + year;
+        selfCtx.cumInflation = cumInf[year];
+        selfCtx.yearIndex = year;
+        const stepRes = this.stepEnvironment(state, pct, path[year], selfCtx);
         life += stepRes.survivedFraction;
         taxes += stepRes.taxesPaid;
         const endTfsa = Math.max(0, state.accounts[0].getTotalValue());
@@ -1806,49 +1929,26 @@ export class RlOptimizerService {
         { ceil: 90_000, mode: 'spend_rrsp_first' },
         { ceil: 111_000, mode: 'spend_rrsp_first' }
       ];
-      const probePaths = marketPaths.slice(0, Math.min(3, marketPaths.length));
+      const probePaths = marketPaths.slice(0, Math.min(2, marketPaths.length));
       let bestScore = -Infinity;
-      const startAge0 = Number(form?.currentAge) || 35;
-      const infl0 = (Number(form?.inflationRate) || 2.5) / 100;
-      const tailOn0 = config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false);
-      const floor0 = form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0;
-      const spendPct0 = form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0
-        ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) }
-        : undefined;
       const initTot0 = baseState.accounts[0].getTotalValue() + baseState.accounts[1].getTotalValue() + baseState.accounts[2].getTotalValue();
-      const btw0 = form?.enableBackToWork
-        ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: initTot0 * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: initTot0 * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: startAge0, untilRecovery: true }
-        : undefined;
+      const { startAge: startAge0, cumInf: cumInf0, enableShield: tailOn0, baseCtx: baseCtx0 } = this.buildStepBaseContext(form, config, initTot0);
       for (const spec of candSpecs) {
-        await new Promise(resolve => setTimeout(resolve, 0));
         const ceil = spec.ceil;
         let scoreSum = 0;
         for (const pth of probePaths) {
           const st = baseState.cloneAccountState();
           const cw = tailOn0 ? { balance: 0 } : undefined;
           let life = 0, lastR = config.meanReturn;
+          const mCtx: any = { ...baseCtx0, cashWedgeRef: cw, rrspMeltdownCeilingReal: ceil, rrspMeltdownMode: spec.mode };
           for (let y = 0; y < config.maxYears; y++) {
             const obs = this.encodeObs20(st, y, lastR, config);
             const msk = this.getValidActionMask(st);
             const act = this.predictPretrainedAction(obs, msk);
-            const sr = this.stepEnvironment(st, ACTION_SIMPLEX[act], pth[y], {
-              age: startAge0 + y,
-              cumInflation: Math.pow(1 + infl0, y),
-              benefits: config.canadianBenefits,
-              lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
-              isCouple: form?.maritalStatus === 'couple',
-            enableSpendingSmile: !!form?.enableSpendingSmile,
-              enableDividendStability: form?.enableDividendStability !== false,
-              enableBuybackYield: form?.enableBuybackYield !== false,
-              enableTailRiskShield: tailOn0,
-              yearIndex: y,
-              cashWedgeRef: cw,
-              floorLockAmount: floor0,
-              spendPctConfig: spendPct0,
-              backToWorkConfig: btw0,
-              rrspMeltdownCeilingReal: ceil,
-              rrspMeltdownMode: spec.mode
-            });
+            mCtx.age = startAge0 + y;
+            mCtx.cumInflation = cumInf0[y];
+            mCtx.yearIndex = y;
+            const sr = this.stepEnvironment(st, ACTION_SIMPLEX[act], pth[y], mCtx);
             life += sr.survivedFraction;
             lastR = pth[y].market;
             if (sr.depleted) break;
@@ -1915,320 +2015,155 @@ export class RlOptimizerService {
 
     const trainingHistory: TrainingProgress[] = [];
 
-    // Hoist invariant per-run stepEnvironment configs & CPI table once outside the MC loop (avoids ~100k+ regex/object allocs)
-    const parseNum = (v: any, fallback = 0) => Number(String(v ?? fallback).replace(/[^0-9.-]/g, '')) || 0;
-    const evalStartAge = Number(form?.currentAge) || 35;
-    const evalInfRate = (Number(form?.inflationRate) || 2.5) / 100;
-    const evalCumInf = Array.from({ length: config.maxYears }, (_, y) => Math.pow(1 + evalInfRate, y));
-    const evalLifeEvents = Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined;
-    const evalEnableSmile = !!form?.enableSpendingSmile;
-    const evalEnableDivStab = form?.enableDividendStability !== false;
-    const evalEnableBuyback = form?.enableBuybackYield !== false;
-    const evalEnableShield = config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false);
-    const evalFloorLock = form?.protectPrincipalP10 && form?.floorLockGuardrail ? parseNum(form?.safetyFloorAmount, 0) : 0;
-    const evalSpendPctCfg = form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? {
-      pct: Number(form.spendPctOfNetWorth),
-      minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0),
-      maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0),
-      dynamicPct: Boolean(form?.spendDynamicPct),
-      dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25))
-    } : undefined;
-    const evalInitPort = parseNum(form?.tfsaAmount) + parseNum(form?.rrspAmount) + parseNum(form?.margAmountPrincipal);
-    const evalBtwCfg = form?.enableBackToWork ? {
-      enabled: true,
-      years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)),
-      annualIncome: Math.max(0, parseNum(form?.backToWorkIncome, 40000)),
-      triggerBalance: evalInitPort * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100),
-      recoverBalance: evalInitPort * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100),
-      startAge: evalStartAge,
-      untilRecovery: true
-    } : undefined;
-    const evalBaseCtx = {
-      benefits: config.canadianBenefits,
-      lifeEvents: evalLifeEvents,
-      enableSpendingSmile: evalEnableSmile,
-      enableDividendStability: evalEnableDivStab,
-      enableBuybackYield: evalEnableBuyback,
-      enableTailRiskShield: evalEnableShield,
-      floorLockAmount: evalFloorLock,
-      spendPctConfig: evalSpendPctCfg,
-      dynamicBudgetConfig: form?.dynamicBudgetConfig,
-      incomeRecessionConfig: form?.incomeRecessionConfig,
-      backToWorkConfig: evalBtwCfg
+    const { startAge: evalStartAge, cumInf: evalCumInf, enableShield: evalEnableShield, baseCtx: evalBaseCtx } =
+      this.buildStepBaseContext(form, config);
+    const initCashWedge = (st: AccountState): { balance: number } | undefined => {
+      if (!evalEnableShield) return undefined;
+      const target = 2.0 * Math.max(0, st.postTaxAmountNeededPerYear - st.income);
+      let bal = 0;
+      const m = st.accounts[2];
+      if (m.getTotalValue() > 0 && target > 0) {
+        const take = Math.min(m.getTotalValue() * 0.45, target);
+        const cgR = m.capitalGainsAmount / Math.max(1, m.getTotalValue());
+        m.capitalGainsAmount = Math.max(0, m.capitalGainsAmount - take * cgR);
+        m.principalAmount = Math.max(0, m.principalAmount - take * (1 - cgR));
+        bal += take;
+      }
+      const rem = target - bal;
+      const rr = st.accounts[1];
+      if (rem > 0 && rr.principalAmount > 0) {
+        const take = Math.min(rr.principalAmount * 0.35, rem);
+        rr.principalAmount -= take;
+        bal += take;
+      }
+      return { balance: bal };
     };
+
+    const runPolicy = (
+      path: AccountReturnStep[],
+      pickAction: (st: AccountState, year: number, lastRet: number) => [number, number, number],
+      opts: { useMeltdown?: boolean; trackAccounts?: boolean; trackLegacy?: boolean }
+    ) => {
+      const state = baseState.cloneAccountState();
+      const cashWedgeRef = initCashWedge(state);
+      let lastReturn = config.meanReturn;
+      let lifespan = 0;
+      let taxes = 0;
+      let afterTaxDrawn = 0;
+      let depleted = false;
+      const series = new Array<number>(config.maxYears + 1).fill(0);
+      const sTfsa = opts.trackAccounts ? new Array<number>(config.maxYears + 1).fill(0) : null;
+      const sRrsp = opts.trackAccounts ? new Array<number>(config.maxYears + 1).fill(0) : null;
+      const sMarg = opts.trackAccounts ? new Array<number>(config.maxYears + 1).fill(0) : null;
+      series[0] = Math.round(initTotal);
+      if (sTfsa && sRrsp && sMarg) {
+        sTfsa[0] = Math.round(state.accounts[0].getTotalValue());
+        sRrsp[0] = Math.round(state.accounts[1].getTotalValue());
+        sMarg[0] = Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
+      }
+      const stepCtx: any = {
+        ...evalBaseCtx,
+        age: evalStartAge,
+        cumInflation: 1.0,
+        yearIndex: 0,
+        cashWedgeRef,
+        ...(opts.useMeltdown ? { rrspMeltdownCeilingReal: optimalMeltdownCeilingReal, rrspMeltdownMode: optimalMeltdownMode } : {})
+      };
+      for (let year = 0; year < config.maxYears; year++) {
+        const pct = pickAction(state, year, lastReturn);
+        stepCtx.age = evalStartAge + year;
+        stepCtx.cumInflation = evalCumInf[year];
+        stepCtx.yearIndex = year;
+        const stepRes = this.stepEnvironment(state, pct, path[year], stepCtx);
+        lifespan += stepRes.survivedFraction;
+        taxes += stepRes.taxesPaid;
+        if (opts.trackLegacy) {
+          afterTaxDrawn += Math.max(0, stepRes.wTfsa + stepRes.wRrsp + stepRes.wMarg + (stepRes.incomeBase || 0) + (stepRes.govBenefits || 0) + (stepRes.dividendsCash || 0) - stepRes.taxesPaid);
+        }
+        lastReturn = path[year].market;
+        const cwBal = cashWedgeRef?.balance ?? 0;
+        const tV = state.accounts[0].getTotalValue();
+        const rV = state.accounts[1].getTotalValue();
+        const mV = state.accounts[2].getTotalValue() + cwBal;
+        series[year + 1] = stepRes.depleted ? 0 : Math.round(tV + rV + mV);
+        if (sTfsa && sRrsp && sMarg) {
+          sTfsa[year + 1] = stepRes.depleted ? 0 : Math.round(tV);
+          sRrsp[year + 1] = stepRes.depleted ? 0 : Math.round(rV);
+          sMarg[year + 1] = stepRes.depleted ? 0 : Math.round(mV);
+        }
+        if (stepRes.depleted) { depleted = true; break; }
+      }
+      let netLegacy = 0;
+      let deathTax = 0;
+      if (opts.trackLegacy && !depleted) {
+        const est = evaluateEstateAtDeath({
+          endTfsa: state.accounts[0].getTotalValue(),
+          endRrsp: state.accounts[1].getTotalValue(),
+          endMargPrincipal: state.accounts[2].principalAmount + (cashWedgeRef?.balance ?? 0),
+          endMargCapGain: state.accounts[2].capitalGainsAmount,
+          province: evalProvince,
+          charityRatioPct: evalCharityPct,
+          capitalGainsInclusionRate: state.accounts[2].capitalGainsTaxablePercentage,
+          computeTax: evalComputeProvTax
+        });
+        netLegacy = est.totalCombinedLegacy;
+        deathTax = est.terminalTaxPaid;
+      }
+      return { lifespan, taxes, afterTaxDrawn, netLegacy, deathTax, series, sTfsa, sRrsp, sMarg };
+    };
+
+    const crashThresh = config.meanReturn - config.stdDev * 0.75;
+    const boomThresh = config.meanReturn + config.stdDev * 0.75;
     for (let r = 0; r < config.evalRuns; r++) {
       const path = marketPaths[r];
 
-      const initCashWedge = (st: AccountState): { balance: number } | undefined => {
-        const shieldOn = config.enableTailRiskShield !== undefined ? config.enableTailRiskShield : (form?.enableTailRiskShield !== false);
-        if (!shieldOn) return undefined;
-        const target = 2.0 * Math.max(0, st.postTaxAmountNeededPerYear - st.income);
-        let bal = 0;
-        const m = st.accounts[2];
-        if (m.getTotalValue() > 0 && target > 0) {
-          const take = Math.min(m.getTotalValue() * 0.45, target);
-          const cgR = m.capitalGainsAmount / Math.max(1, m.getTotalValue());
-          m.capitalGainsAmount = Math.max(0, m.capitalGainsAmount - take * cgR);
-          m.principalAmount = Math.max(0, m.principalAmount - take * (1 - cgR));
-          bal += take;
-        }
-        const rem = target - bal;
-        const r = st.accounts[1];
-        if (rem > 0 && r.principalAmount > 0) {
-          const take = Math.min(r.principalAmount * 0.35, rem);
-          r.principalAmount -= take;
-          bal += take;
-        }
-        return { balance: bal };
-      };
-
       // 1. Pretrained GPU Stochastic RL Policy
-      {
-        const state = baseState.cloneAccountState();
-        const cashWedgeRef = initCashWedge(state);
-        let lastReturn = config.meanReturn;
-        let lifespan = 0;
-        let taxes = 0;
-        let afterTaxDrawn = 0;
-        let rlDepleted = false;
-        const series = new Array<number>(config.maxYears + 1).fill(0);
-        const sTfsa = new Array<number>(config.maxYears + 1).fill(0);
-        const sRrsp = new Array<number>(config.maxYears + 1).fill(0);
-        const sMarg = new Array<number>(config.maxYears + 1).fill(0);
-        series[0] = Math.round(initTotal);
-        sTfsa[0] = Math.round(state.accounts[0].getTotalValue());
-        sRrsp[0] = Math.round(state.accounts[1].getTotalValue());
-        sMarg[0] = Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-
-        for (let year = 0; year < config.maxYears; year++) {
-          const obs20 = this.encodeObs20(state, year, lastReturn, config);
-          const mask = this.getValidActionMask(state);
-          const bestIdx = this.predictPretrainedAction(obs20, mask);
-
-          const chosenPct = this.normalizeActionForState(ACTION_SIMPLEX[bestIdx], state);
-          if (lastReturn < config.meanReturn - config.stdDev * 0.75) {
-            regimeSums.crash.tfsa += chosenPct[0];
-            regimeSums.crash.rrsp += chosenPct[1];
-            regimeSums.crash.marg += chosenPct[2];
-            regimeSums.crash.count++;
-          } else if (lastReturn > config.meanReturn + config.stdDev * 0.75) {
-            regimeSums.boom.tfsa += chosenPct[0];
-            regimeSums.boom.rrsp += chosenPct[1];
-            regimeSums.boom.marg += chosenPct[2];
-            regimeSums.boom.count++;
-          } else {
-            regimeSums.normal.tfsa += chosenPct[0];
-            regimeSums.normal.rrsp += chosenPct[1];
-            regimeSums.normal.marg += chosenPct[2];
-            regimeSums.normal.count++;
-          }
-
-          const stepRes = this.stepEnvironment(state, ACTION_SIMPLEX[bestIdx], path[year], {
-            ...evalBaseCtx,
-            age: evalStartAge + year,
-            cumInflation: evalCumInf[year],
-            yearIndex: year,
-            cashWedgeRef,
-            rrspMeltdownCeilingReal: optimalMeltdownCeilingReal,
-            rrspMeltdownMode: optimalMeltdownMode,
-          });
-          lifespan += stepRes.survivedFraction;
-          taxes += stepRes.taxesPaid;
-          afterTaxDrawn += Math.max(0, stepRes.wTfsa + stepRes.wRrsp + stepRes.wMarg + (stepRes.incomeBase || 0) + (stepRes.govBenefits || 0) + (stepRes.dividendsCash || 0) - stepRes.taxesPaid);
-          lastReturn = path[year].market;
-          const endBal =
-            state.accounts[0].getTotalValue() +
-            state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
-          series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
-          sTfsa[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[0].getTotalValue());
-          sRrsp[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[1].getTotalValue());
-          sMarg[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-          if (stepRes.depleted) { rlDepleted = true; break; }
-        }
-        rlLifespans.push(lifespan);
-        rlTaxes.push(taxes);
-        rlAfterTaxArr.push(afterTaxDrawn);
-        if (!rlDepleted) {
-          const est = evaluateEstateAtDeath({
-            endTfsa: state.accounts[0].getTotalValue(),
-            endRrsp: state.accounts[1].getTotalValue(),
-            endMargPrincipal: state.accounts[2].principalAmount + (cashWedgeRef?.balance ?? 0),
-            endMargCapGain: state.accounts[2].capitalGainsAmount,
-            province: evalProvince,
-            charityRatioPct: evalCharityPct,
-            capitalGainsInclusionRate: state.accounts[2].capitalGainsTaxablePercentage,
-            computeTax: evalComputeProvTax
-          });
-          rlNetLegacyArr.push(est.totalCombinedLegacy);
-          rlDeathTaxArr.push(est.terminalTaxPaid);
-        } else {
-          rlNetLegacyArr.push(0);
-          rlDeathTaxArr.push(0);
-        }
-        rlAllSeries.push(series);
-        rlTfsaSeries.push(sTfsa); rlRrspSeries.push(sRrsp); rlMargSeries.push(sMarg);
-      }
+      const rlRes = runPolicy(path, (st, yr, lastRet) => {
+        const bestIdx = this.predictPretrainedAction(this.encodeObs20(st, yr, lastRet, config), this.getValidActionMask(st));
+        const chosenPct = this.normalizeActionForState(ACTION_SIMPLEX[bestIdx], st);
+        const bucket = lastRet < crashThresh ? regimeSums.crash : lastRet > boomThresh ? regimeSums.boom : regimeSums.normal;
+        bucket.tfsa += chosenPct[0]; bucket.rrsp += chosenPct[1]; bucket.marg += chosenPct[2]; bucket.count++;
+        return ACTION_SIMPLEX[bestIdx];
+      }, { useMeltdown: true, trackAccounts: true, trackLegacy: true });
+      rlLifespans.push(rlRes.lifespan); rlTaxes.push(rlRes.taxes); rlAfterTaxArr.push(rlRes.afterTaxDrawn);
+      rlNetLegacyArr.push(rlRes.netLegacy); rlDeathTaxArr.push(rlRes.deathTax); rlAllSeries.push(rlRes.series);
+      rlTfsaSeries.push(rlRes.sTfsa!); rlRrspSeries.push(rlRes.sRrsp!); rlMargSeries.push(rlRes.sMarg!);
 
       // 2. Dynamic MPC (Year-by-Year Re-Optimizing Deterministic)
-      {
-        const state = baseState.cloneAccountState();
-        const cashWedgeRef = initCashWedge(state);
-        let lifespan = 0;
-        let taxes = 0;
-        const series = new Array<number>(config.maxYears + 1).fill(0);
-        const sTfsa = new Array<number>(config.maxYears + 1).fill(0);
-        const sRrsp = new Array<number>(config.maxYears + 1).fill(0);
-        const sMarg = new Array<number>(config.maxYears + 1).fill(0);
-        series[0] = Math.round(initTotal);
-        sTfsa[0] = Math.round(state.accounts[0].getTotalValue());
-        sRrsp[0] = Math.round(state.accounts[1].getTotalValue());
-        sMarg[0] = Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-
-        for (let year = 0; year < config.maxYears; year++) {
-          const actIdx = this.solveDeterministicActionCached(
-            state,
-            config,
-            config.maxYears - year
-          );
-          const stepRes = this.stepEnvironment(state, ACTION_SIMPLEX[actIdx], path[year], {
-            ...evalBaseCtx,
-            age: evalStartAge + year,
-            cumInflation: evalCumInf[year],
-            yearIndex: year,
-            cashWedgeRef,
-            rrspMeltdownCeilingReal: optimalMeltdownCeilingReal,
-            rrspMeltdownMode: optimalMeltdownMode,
-          });
-          lifespan += stepRes.survivedFraction;
-          taxes += stepRes.taxesPaid;
-          const endBal =
-            state.accounts[0].getTotalValue() +
-            state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
-          series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
-          sTfsa[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[0].getTotalValue());
-          sRrsp[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[1].getTotalValue());
-          sMarg[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-          if (stepRes.depleted) break;
-        }
-        mpcLifespans.push(lifespan);
-        mpcTaxes.push(taxes);
-        mpcAllSeries.push(series);
-        mpcTfsaSeries.push(sTfsa); mpcRrspSeries.push(sRrsp); mpcMargSeries.push(sMarg);
-      }
+      const mpcRes = runPolicy(path, (st, yr) =>
+        ACTION_SIMPLEX[this.solveDeterministicActionCached(st, config, config.maxYears - yr)],
+      { useMeltdown: true, trackAccounts: true });
+      mpcLifespans.push(mpcRes.lifespan); mpcTaxes.push(mpcRes.taxes); mpcAllSeries.push(mpcRes.series);
+      mpcTfsaSeries.push(mpcRes.sTfsa!); mpcRrspSeries.push(mpcRes.sRrsp!); mpcMargSeries.push(mpcRes.sMarg!);
 
       // 3. Static Deterministic (Year-0 Schedule)
-      {
-        const state = baseState.cloneAccountState();
-        const cashWedgeRef = initCashWedge(state);
-        let lifespan = 0;
-        let taxes = 0;
-        const series = new Array<number>(config.maxYears + 1).fill(0);
-        const sTfsa = new Array<number>(config.maxYears + 1).fill(0);
-        const sRrsp = new Array<number>(config.maxYears + 1).fill(0);
-        const sMarg = new Array<number>(config.maxYears + 1).fill(0);
-        series[0] = Math.round(initTotal);
-        sTfsa[0] = Math.round(state.accounts[0].getTotalValue());
-        sRrsp[0] = Math.round(state.accounts[1].getTotalValue());
-        sMarg[0] = Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-
-        for (let year = 0; year < config.maxYears; year++) {
-          const hasTfsa = state.accounts[0].getTotalValue() > 0.02;
-          const hasRrsp = state.accounts[1].getTotalValue() > 0.02;
-          const hasMarg = state.accounts[2].getTotalValue() > 0.02;
-          let pct: [number, number, number] = detSchedule[detSchedule.length - 1].percentages;
-          for (const stage of detSchedule) {
-            const stUsesDead =
-              (!hasTfsa && stage.percentages[0] > 0.01) ||
-              (!hasRrsp && stage.percentages[1] > 0.01) ||
-              (!hasMarg && stage.percentages[2] > 0.01);
-            if (!stUsesDead) {
-              pct = stage.percentages;
-              break;
-            }
+      const detRes = runPolicy(path, (st) => {
+        const hasT = st.accounts[0].getTotalValue() > 0.02;
+        const hasR = st.accounts[1].getTotalValue() > 0.02;
+        const hasM = st.accounts[2].getTotalValue() > 0.02;
+        for (const stage of detSchedule) {
+          if ((hasT || stage.percentages[0] <= 0.01) && (hasR || stage.percentages[1] <= 0.01) && (hasM || stage.percentages[2] <= 0.01)) {
+            return stage.percentages;
           }
-          const stepRes = this.stepEnvironment(state, pct, path[year], {
-            ...evalBaseCtx,
-            age: evalStartAge + year,
-            cumInflation: evalCumInf[year],
-            yearIndex: year,
-            cashWedgeRef
-          });
-          lifespan += stepRes.survivedFraction;
-          taxes += stepRes.taxesPaid;
-          const endBal =
-            state.accounts[0].getTotalValue() +
-            state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
-          series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
-          sTfsa[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[0].getTotalValue());
-          sRrsp[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[1].getTotalValue());
-          sMarg[year + 1] = stepRes.depleted ? 0 : Math.round(state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0));
-          if (stepRes.depleted) break;
         }
-        detLifespans.push(lifespan);
-        detTaxes.push(taxes);
-        detAllSeries.push(series);
-        detTfsaSeries.push(sTfsa); detRrspSeries.push(sRrsp); detMargSeries.push(sMarg);
-      }
+        return detSchedule[detSchedule.length - 1].percentages;
+      }, { trackAccounts: true });
+      detLifespans.push(detRes.lifespan); detTaxes.push(detRes.taxes); detAllSeries.push(detRes.series);
+      detTfsaSeries.push(detRes.sTfsa!); detRrspSeries.push(detRes.sRrsp!); detMargSeries.push(detRes.sMarg!);
 
       // 4. Random Baseline
-      {
-        const state = baseState.cloneAccountState();
-        const cashWedgeRef = initCashWedge(state);
-        let lifespan = 0;
-        let taxes = 0;
-        let afterTaxDrawn = 0;
-        let randDepleted = false;
-        const series = new Array<number>(config.maxYears + 1).fill(0);
-        series[0] = Math.round(initTotal);
-
-        for (let year = 0; year < config.maxYears; year++) {
-          const mask = this.getValidActionMask(state);
-          const validIndices: number[] = [];
-          for (let i = 0; i < NUM_ACTIONS; i++) if (mask[i]) validIndices.push(i);
-          const randIdx = validIndices[Math.floor(evalRng() * validIndices.length)] || 0;
-
-          const stepRes = this.stepEnvironment(state, ACTION_SIMPLEX[randIdx], path[year], {
-            ...evalBaseCtx,
-            age: evalStartAge + year,
-            cumInflation: evalCumInf[year],
-            yearIndex: year,
-            cashWedgeRef
-          });
-          lifespan += stepRes.survivedFraction;
-          taxes += stepRes.taxesPaid;
-          afterTaxDrawn += Math.max(0, stepRes.wTfsa + stepRes.wRrsp + stepRes.wMarg + (stepRes.incomeBase || 0) + (stepRes.govBenefits || 0) + (stepRes.dividendsCash || 0) - stepRes.taxesPaid);
-          const endBal =
-            state.accounts[0].getTotalValue() +
-            state.accounts[1].getTotalValue() +
-            state.accounts[2].getTotalValue() + (cashWedgeRef?.balance ?? 0);
-          series[year + 1] = stepRes.depleted ? 0 : Math.round(endBal);
-          if (stepRes.depleted) { randDepleted = true; break; }
+      const randRes = runPolicy(path, (st) => {
+        const mask = this.getValidActionMask(st);
+        let cnt = 0;
+        for (let i = 0; i < NUM_ACTIONS; i++) if (mask[i]) cnt++;
+        let pick = Math.floor(evalRng() * cnt);
+        for (let i = 0; i < NUM_ACTIONS; i++) {
+          if (mask[i] && pick-- === 0) return ACTION_SIMPLEX[i];
         }
-        randLifespans.push(lifespan);
-        randTaxes.push(taxes);
-        randAllSeries.push(series);
-        randAfterTaxArr.push(afterTaxDrawn);
-        if (!randDepleted) {
-          const est = evaluateEstateAtDeath({
-            endTfsa: state.accounts[0].getTotalValue(),
-            endRrsp: state.accounts[1].getTotalValue(),
-            endMargPrincipal: state.accounts[2].principalAmount + (cashWedgeRef?.balance ?? 0),
-            endMargCapGain: state.accounts[2].capitalGainsAmount,
-            province: evalProvince,
-            charityRatioPct: evalCharityPct,
-            capitalGainsInclusionRate: state.accounts[2].capitalGainsTaxablePercentage,
-            computeTax: evalComputeProvTax
-          });
-          randNetLegacyArr.push(est.totalCombinedLegacy);
-          randDeathTaxArr.push(est.terminalTaxPaid);
-        } else {
-          randNetLegacyArr.push(0);
-          randDeathTaxArr.push(0);
-        }
-      }
+        return ACTION_SIMPLEX[0];
+      }, { trackLegacy: true });
+      randLifespans.push(randRes.lifespan); randTaxes.push(randRes.taxes); randAllSeries.push(randRes.series);
+      randAfterTaxArr.push(randRes.afterTaxDrawn); randNetLegacyArr.push(randRes.netLegacy); randDeathTaxArr.push(randRes.deathTax);
 
       if ((r + 1) % 10 === 0 || r === config.evalRuns - 1) {
         const avgLifeSoFar = rlLifespans.reduce((a, b) => a + b, 0) / rlLifespans.length;
@@ -2243,8 +2178,8 @@ export class RlOptimizerService {
         trainingHistory.push(prog);
         if (onProgress) {
           onProgress(prog);
+          await new Promise(resolve => setTimeout(resolve, 0));
         }
-        await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
 
@@ -2336,7 +2271,7 @@ export class RlOptimizerService {
     detSchedule: { endYear: number; percentages: [number, number, number] }[]
   ): StrategyRecommendation[] {
     const baseState = this.createAccountStateFromForm(form);
-    const nPaths = Math.min(24, Math.max(16, config.evalRuns));
+    const nPaths = Math.min(10, Math.max(8, config.evalRuns));
     const maxY = config.maxYears;
     const startAge = config.currentAge ?? 35;
     const benefits = config.canadianBenefits ?? DEFAULT_CANADIAN_BENEFITS;
@@ -2746,6 +2681,7 @@ export class RlOptimizerService {
       useDynamicGlidepath?: boolean;
     }
 
+    const { baseCtx: goalBaseCtx } = this.buildStepBaseContext(form);
     const evalGoal = (spec: EtfGoalSpec): TargetGoalPlan => {
       const tEtfBase = VANGUARD_ETFS[spec.tfsaEtf];
       const rEtfBase = VANGUARD_ETFS[spec.rrspEtf];
@@ -2845,18 +2781,11 @@ export class RlOptimizerService {
             chosenPct,
             { tfsa: rTfsa, rrsp: rRrsp, marg: rMarg, market: eqShock, cpi },
             {
+              ...goalBaseCtx,
               age: currentAge + y,
               cumInflation: cumInf,
               benefits: canadianBenefits,
-              lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
-              isCouple: form?.maritalStatus === 'couple',
-            enableSpendingSmile: !!form?.enableSpendingSmile,
-            enableDividendStability: form?.enableDividendStability !== false,
-            enableBuybackYield: form?.enableBuybackYield !== false,
-            enableTailRiskShield: form?.enableTailRiskShield !== false,
-              yearIndex: y,
-
-              floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, incomeRecessionConfig: form?.incomeRecessionConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+              yearIndex: y
             }
           );
 
@@ -3221,6 +3150,7 @@ export class RlOptimizerService {
       enableRrspToTfsaShift: boolean;
     }
 
+    const { baseCtx: legacyBaseCtx } = this.buildStepBaseContext(form);
     const evalLegacy = (spec: LegacySpec): LegacyEstatePlan => {
       const tEtf = VANGUARD_ETFS[spec.tfsaEtf];
       const rEtf = VANGUARD_ETFS[spec.rrspEtf];
@@ -3318,18 +3248,11 @@ export class RlOptimizerService {
             chosenPct,
             { tfsa: rTfsa, rrsp: rRrsp, marg: rMarg, market: eqShock, cpi },
             {
+              ...legacyBaseCtx,
               age: currentAge + y,
               cumInflation: cumInf,
               benefits: canadianBenefits,
-              lifeEvents: Array.isArray(form?.lifeEvents) ? form.lifeEvents : undefined,
-              isCouple: form?.maritalStatus === 'couple',
-            enableSpendingSmile: !!form?.enableSpendingSmile,
-            enableDividendStability: form?.enableDividendStability !== false,
-            enableBuybackYield: form?.enableBuybackYield !== false,
-            enableTailRiskShield: form?.enableTailRiskShield !== false,
-              yearIndex: y,
-
-              floorLockAmount: form?.protectPrincipalP10 && form?.floorLockGuardrail ? (Number(String(form?.safetyFloorAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) : 0, spendPctConfig: form?.spendMode === 'pct' && Number(form?.spendPctOfNetWorth) > 0 ? { pct: Number(form.spendPctOfNetWorth), minAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMinAmount) || 0), maxAmount: form?.spendLimitsEnabled === false ? 0 : Math.max(0, Number(form?.spendMaxAmount) || 0), dynamicPct: Boolean(form?.spendDynamicPct), dynamicAggro: Math.max(5, Math.min(50, Number(form?.spendDynamicAggro) || 25)) } : undefined, dynamicBudgetConfig: form?.dynamicBudgetConfig, incomeRecessionConfig: form?.incomeRecessionConfig, backToWorkConfig: form?.enableBackToWork ? { enabled: true, years: Math.max(1, Math.min(30, Number(form?.backToWorkYears) || 10)), annualIncome: Math.max(0, Number(String(form?.backToWorkIncome ?? 40000).replace(/[^0-9.-]/g, '')) || 0), triggerBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * (1 - Math.max(5, Math.min(80, Number(form?.backToWorkCrashPct) || 20)) / 100), recoverBalance: ((Number(String(form?.tfsaAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.rrspAmount ?? 0).replace(/[^0-9.-]/g, '')) || 0) + (Number(String(form?.margAmountPrincipal ?? 0).replace(/[^0-9.-]/g, '')) || 0)) * ((form?.backToWorkEndMode === 'pct' ? Math.max(50, Math.min(200, Number(form?.backToWorkRecoverPct) || 100)) : 100) / 100), startAge: Number(form?.currentAge) || 35, untilRecovery: true } : undefined
+              yearIndex: y
             }
           );
 

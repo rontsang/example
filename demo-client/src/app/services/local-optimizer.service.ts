@@ -447,16 +447,38 @@ function incomeAfterTaxCredit(amount: number, taxCredit: number): number {
   return amount - taxCredit;
 }
 
+export interface CraTaxExtras {
+  age?: number;
+  eligiblePensionIncome?: number;
+  rawCapGains?: number;
+}
+
+function computeOntarioHealthPremium(taxableIncome: number, idx: number): number {
+  const inc = Math.max(0, taxableIncome / Math.max(1.0, idx));
+  if (inc <= 20000) return 0;
+  if (inc <= 25000) return Math.min(300, (inc - 20000) * 0.06) * idx;
+  if (inc <= 36000) return 300 * idx;
+  if (inc <= 38500) return Math.min(450, 300 + (inc - 36000) * 0.06) * idx;
+  if (inc <= 48000) return 450 * idx;
+  if (inc <= 48600) return Math.min(600, 450 + (inc - 48000) * 0.25) * idx;
+  if (inc <= 72000) return 600 * idx;
+  if (inc <= 72600) return Math.min(750, 600 + (inc - 72000) * 0.25) * idx;
+  if (inc <= 200000) return 750 * idx;
+  if (inc <= 200600) return Math.min(900, 750 + (inc - 200000) * 0.25) * idx;
+  return 900 * idx;
+}
+
 function calculateTaxByLocation(
   taxableIncome: number,
   location: string,
   useRealBrackets: boolean,
   grossedUpDividends: number,
   basicPersonalAmount: number = 0,
-  cumInflationFactor: number = 1.0
+  cumInflationFactor: number = 1.0,
+  extras?: CraTaxExtras
 ): number {
-  let bracketsList: TaxBracket[] = [];
-  let divCreditRate = 0.0;
+  let bracketsList: TaxBracket[];
+  let divCreditRate: number;
 
   if (useRealBrackets) {
     if (location === "Canada") {
@@ -472,47 +494,65 @@ function calculateTaxByLocation(
     divCreditRate = location === "Canada" ? 0.10 : 0.05;
   }
 
-  const idx = Math.max(1.0, cumInflationFactor);
-  const preTaxAmount = Math.max(0, taxableIncome);
+  const idx = cumInflationFactor > 1.0 ? cumInflationFactor : 1.0;
+  const preTaxAmount = taxableIncome > 0 ? taxableIncome : 0;
   let taxAmount = 0.0;
-  let currentBracketIdx = 0;
+  const len = bracketsList.length;
 
-  while (currentBracketIdx < bracketsList.length) {
-    const bracket = bracketsList[currentBracketIdx];
+  for (let i = 0; i < len; i++) {
+    const bracket = bracketsList[i];
     const lb = bracket.lower_bound * idx;
-    const ub = bracket.upper_bound !== null ? bracket.upper_bound * idx : null;
-    if (lb > preTaxAmount) {
-      break;
-    }
-
-    if (ub !== null) {
-      if (ub < preTaxAmount) {
-        taxAmount += (ub - lb) * bracket.rate;
-      } else {
-        taxAmount += (preTaxAmount - lb) * bracket.rate;
-      }
-    } else {
-      taxAmount += (preTaxAmount - lb) * bracket.rate;
-    }
-
-    currentBracketIdx += 1;
+    if (lb >= preTaxAmount) break;
+    const ub = bracket.upper_bound !== null ? bracket.upper_bound * idx : Infinity;
+    taxAmount += ((ub < preTaxAmount ? ub : preTaxAmount) - lb) * bracket.rate;
   }
 
   // Non-refundable Basic Personal Amount credit at the lowest bracket rate
-  const lowestRate = bracketsList.length > 0 ? bracketsList[0].rate : 0.0;
+  const lowestRate = len > 0 ? bracketsList[0].rate : 0.0;
   const bpaCredit = basicPersonalAmount * idx * lowestRate;
+  // Non-refundable Age Amount Credit (Age 65+, 15% phase-out) & Pension Income Credit ($2,000 federal / $1,714 prov)
+  let ageCredit = 0;
+  let pensionCredit = 0;
+  if (useRealBrackets && extras?.age !== undefined && extras.age >= 65) {
+    if (location === "Canada") {
+      const ageBase = Math.max(0, 8790 * idx - Math.max(0, preTaxAmount - 44325 * idx) * 0.15);
+      ageCredit = ageBase * lowestRate;
+      const penBase = Math.min(2000, Math.max(0, extras.eligiblePensionIncome || 0));
+      pensionCredit = penBase * lowestRate;
+    } else {
+      const ageBase = Math.max(0, 6054 * idx - Math.max(0, preTaxAmount - 45068 * idx) * 0.15);
+      ageCredit = ageBase * lowestRate;
+      const penBase = Math.min(1714, Math.max(0, extras.eligiblePensionIncome || 0));
+      pensionCredit = penBase * lowestRate;
+    }
+  }
+
   // Non-refundable eligible dividend tax credit
   const dividendTaxCredit = grossedUpDividends * divCreditRate;
-  taxAmount = Math.max(0, taxAmount - bpaCredit - dividendTaxCredit);
+  taxAmount = taxAmount - bpaCredit - ageCredit - pensionCredit - dividendTaxCredit;
+  if (taxAmount < 0) taxAmount = 0;
 
-  // Ontario Surtax (Form ON428: 20% over $5,554 + 36% over $7,108, indexed by CPI)
-  if (useRealBrackets && location === "Ontario" && taxAmount > 0) {
-    const t1 = 5554.0 * idx;
-    const t2 = 7108.0 * idx;
-    let surtax = 0.0;
-    if (taxAmount > t1) surtax += 0.20 * (taxAmount - t1);
-    if (taxAmount > t2) surtax += 0.36 * (taxAmount - t2);
-    taxAmount += surtax;
+  // 2024 Canada Federal Alternative Minimum Tax (AMT: 20.5% above $173,205 exemption on 100% cap gains)
+  if (useRealBrackets && location === "Canada" && (extras?.rawCapGains || 0) > 1000) {
+    const amtExemption = 173205 * idx;
+    const amtTaxable = preTaxAmount + (extras!.rawCapGains! * 0.5);
+    if (amtTaxable > amtExemption) {
+      const amtFed = (amtTaxable - amtExemption) * 0.205;
+      if (amtFed > taxAmount) taxAmount = amtFed;
+    }
+  }
+
+  // Ontario Surtax (Form ON428: 20% over $5,554 + 36% over $7,108, indexed by CPI) + Ontario Health Premium ($0-$900)
+  if (useRealBrackets && location === "Ontario") {
+    if (taxAmount > 0) {
+      const t1 = 5554.0 * idx;
+      const t2 = 7108.0 * idx;
+      let surtax = 0.0;
+      if (taxAmount > t1) surtax += 0.20 * (taxAmount - t1);
+      if (taxAmount > t2) surtax += 0.36 * (taxAmount - t2);
+      taxAmount += surtax;
+    }
+    taxAmount += computeOntarioHealthPremium(preTaxAmount, idx);
   }
 
   return taxAmount;
@@ -523,7 +563,8 @@ export function calculatePostTaxAmount(
   useRealBrackets: boolean,
   provinceName: string = "Ontario",
   grossedUpDividends: number = 0,
-  cumInflationFactor: number = 1.0
+  cumInflationFactor: number = 1.0,
+  extras?: CraTaxExtras
 ): number {
   const federalBasicAmount = 15705.0; // Statutory 2024 federal BPA
   const provData = PROVINCIAL_TAX_DATA[provinceName] || PROVINCIAL_TAX_DATA["Ontario"];
@@ -535,7 +576,8 @@ export function calculatePostTaxAmount(
     useRealBrackets,
     grossedUpDividends,
     provincialBasicAmount,
-    cumInflationFactor
+    cumInflationFactor,
+    extras
   );
   let taxFederal = calculateTaxByLocation(
     amount,
@@ -543,7 +585,8 @@ export function calculatePostTaxAmount(
     useRealBrackets,
     grossedUpDividends,
     federalBasicAmount,
-    cumInflationFactor
+    cumInflationFactor,
+    extras
   );
 
   // Quebec 16.5% statutory federal tax abatement
@@ -608,6 +651,7 @@ export function getPreTaxWithdrawals(
   const remainingCashDiv = Math.max(0, dividends - alreadyAppliedDividends);
 
   let postTaxTarget = Math.max(0, totalWithdrawal);
+  if (postTaxTarget <= 0) return state.accounts.map(() => 0);
   const initNeed = Math.max(0, postTaxTarget - income - remainingCashDiv);
 
   let preTaxGuessRrsp = initNeed * targetRrspPct;
@@ -654,7 +698,7 @@ export function getPreTaxWithdrawals(
 
       differenceTotal = postTaxTarget - effectiveIncome - effectiveRrsp - effectiveMarg - effectiveTfsa - effectiveDividends;
 
-      let newGuessTotal = Math.max(0, preTaxGuessRrsp + preTaxGuessMarg + preTaxGuessTfsa + differenceTotal);
+      let newGuessTotal = Math.max(0, preTaxGuessRrsp + preTaxGuessMarg + preTaxGuessTfsa + differenceTotal / (1.0 - Math.min(0.55, effectiveRate * (targetRrspPct + targetMargPct * ratioCg2P * ratioCg))));
       preTaxGuessRrsp = newGuessTotal * targetRrspPct;
       preTaxGuessMarg = newGuessTotal * targetMargPct;
       preTaxGuessTfsa = newGuessTotal * targetTfsaPct;

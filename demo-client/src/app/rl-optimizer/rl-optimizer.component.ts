@@ -427,7 +427,7 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
   frontierChart: any = null;
 
   private readonly RL_STORAGE_KEY = 'nestegg_rl_settings_v1';
-  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v7';
+  private readonly EVAL_CACHE_KEY = 'northrunway_eval_cache_v8';
 
   private computeEvalCacheKey(): string {
     try {
@@ -965,7 +965,8 @@ export class RlOptimizerComponent implements OnInit, OnDestroy {
       enabled: this.enableCanadianBenefits,
       cppStartAge: Number(this.cppStartAge) || 65,
       oasStartAge: Number(this.oasStartAge) || 65,
-      enableRrifMinimums: this.enableCanadianBenefits
+      enableRrifMinimums: this.enableCanadianBenefits,
+      cppContributionYears: Math.max(12, Math.min(39, (Number(this.currentAge) || 35) - 20))
     };
   }
 

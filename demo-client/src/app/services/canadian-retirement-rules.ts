@@ -15,7 +15,8 @@ export interface CanadianBenefitsConfig {
   oasStartAge: number;        // 65 to 70 (default 65)
   cppBaseAt65Annual: number;  // 2024 typical/max ~$13,000–$16,375/yr (default $13,000)
   oasBaseAt65Annual: number;  // 2024 full OAS ~$8,618/yr (default $8,618)
-  enableRrifMinimums: boolean; // CRA mandatory RRIF withdrawal starting at age 71
+  enableRrifMinimums: boolean;
+  cppContributionYears?: number; // CRA mandatory RRIF withdrawal starting at age 71
 }
 
 export const DEFAULT_CANADIAN_BENEFITS: CanadianBenefitsConfig = {
@@ -103,7 +104,8 @@ export function getAnnualCppBenefit(
   } else if (startAge > 65) {
     adjustment = 1.0 + (startAge - 65) * 0.084;
   }
-  return Math.max(0, config.cppBaseAt65Annual * adjustment * cumulativeInflationFactor);
+  const contribFrac = config.cppContributionYears !== undefined ? Math.max(0.25, Math.min(1.0, config.cppContributionYears / 39)) : 1.0;
+  return Math.max(0, config.cppBaseAt65Annual * contribFrac * adjustment * cumulativeInflationFactor);
 }
 
 /**
@@ -129,6 +131,25 @@ export function getGrossAnnualOasBenefit(
  * Computes CRA OAS Recovery Tax (15% clawback) based on Line 23400 Net World Income
  * (which includes grossed-up eligible dividends, taxable capital gains, RRSP/RRIF, CPP, and gross OAS).
  */
+
+/**
+ * Computes tax-free CRA Guaranteed Income Supplement (GIS, Age 65+, 2025/2026 rules).
+ * Single max ~$13,032/yr; Couple max ~$7,848/yr per spouse.
+ * Clawed back at 50% on taxable income EXCLUDING OAS (TFSA withdrawals = 0% clawback).
+ */
+export function computeAnnualGisBenefit(
+  age: number,
+  taxableIncomeExclOas: number,
+  isCouple: boolean,
+  cumulativeInflationFactor: number
+): number {
+  if (age < 65) return 0;
+  const idx = Math.max(1.0, cumulativeInflationFactor);
+  const maxGis = (isCouple ? 7848 : 13032) * idx;
+  const clawback = Math.max(0, taxableIncomeExclOas) * 0.50;
+  return Math.max(0, maxGis - clawback);
+}
+
 export function computeOasClawback(
   netWorldIncome: number,
   grossOas: number,
